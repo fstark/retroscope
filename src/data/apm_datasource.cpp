@@ -1,4 +1,6 @@
 #include "data/apm_datasource.h"
+#include "data/range_datasource.h"
+#include "utils.h"
 #include <cstring>
 #include <iostream>
 

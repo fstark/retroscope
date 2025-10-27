@@ -1,5 +1,6 @@
 #include "retroscope.h"
-#include "data/data.h"
+#include "data/datasource.h"
+#include "data/file_datasource.h"
 #include "partition.h"
 #include "file/file_set.h"
 #include "file/disk.h"
@@ -11,6 +12,7 @@
 #include "rsrc/rsrc.h"
 #include "rsrc/rsrc_parser.h"
 #include "utils/md5.h"
+#include "utils.h"
 
 #include <cstdint>
 #include <string>

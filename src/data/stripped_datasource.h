@@ -1,7 +1,9 @@
 #pragma once
 
-#include "data/data.h"
+#include "data/datasource.h"
+#include "data/block.h"
 #include <memory>
+#include <format>
 
 // A data source that extracts data from another data source using a repeating pattern
 // For example, extracting 2048 bytes of data from every 2352-byte CD-ROM sector

@@ -12,7 +12,8 @@
 #include <array>
 #include <memory>
 #include <functional>
-#include "data/data.h"
+#include "data/datasource.h"
+#include "data/block.h"
 #include <format>
 #include <cassert>
 
@@ -21,7 +22,6 @@
 #include "file/file.h"
 #include "file/folder.h"
 #include "file/disk.h"
-#include "data/data.h"
 #include "partition.h"
 #include "hfs/hfs_fork.h"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "data/data.h"
+#include "data/datasource.h"
 #include <memory>
 
 // Function to check if a data source contains a DC42 file and wrap it appropriately
