@@ -1,13 +1,8 @@
 #pragma once
 
 #include <memory>
-#include <string>
-#include <vector>
 #include "data/datasource.h"
-#include "file/file.h"
-#include "file/file_visitor.h"
-
-class datasource_t;
+#include "file/folder.h"
 
 /**
  * Abstract base class for filesystem partitions.
