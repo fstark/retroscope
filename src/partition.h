@@ -8,7 +8,8 @@
  * Abstract base class for filesystem partitions.
  * Provides a unified interface for both MFS and HFS partitions.
  */
-class partition_t {
+class partition_t
+{
 public:
     virtual ~partition_t() = default;
 

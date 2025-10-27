@@ -1,10 +1,12 @@
 #pragma once
 
-#include "file/file.h"
 #include <memory>
 #include <vector>
 #include <map>
 #include <string>
+
+// Forward declarations
+class File;
 
 /**
  * A file set groups similar files together. Two files are considered similar

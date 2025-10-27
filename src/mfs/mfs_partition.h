@@ -43,8 +43,8 @@ class mfs_partition_t : public partition_t
 {
 private:
     std::shared_ptr<datasource_t> source_;
-    std::shared_ptr<Folder> root_folder_;  // Cached root folder
-    
+    std::shared_ptr<Folder> root_folder_; // Cached root folder
+
     /**
      * Read data from a specific fork of an MFS file.
      * @param entry MFS directory entry for the file
@@ -52,14 +52,14 @@ private:
      * @return Vector containing the fork data
      */
     std::vector<uint8_t> read_file_fork(const MFSDirectoryEntry *entry, bool is_resource_fork) const;
-    
+
     /**
      * Read both data and resource forks of an MFS file.
      * @param entry MFS directory entry for the file
      * @return Pair of vectors: first=data fork, second=resource fork
      */
     std::pair<std::vector<uint8_t>, std::vector<uint8_t>> read_file_content(const MFSDirectoryEntry *entry) const;
-    
+
     /**
      * Build the root folder structure by parsing the MFS directory.
      * Creates File objects for all entries in the MFS directory.
@@ -72,13 +72,13 @@ public:
      * @param source Data source containing the MFS volume data
      */
     explicit mfs_partition_t(std::shared_ptr<datasource_t> source);
-    
+
     /**
      * Get the root folder of this MFS volume.
      * @return Shared pointer to the root folder containing all files
      */
     std::shared_ptr<Folder> get_root_folder() override;
-    
+
     /**
      * Check if a data source contains an MFS partition.
      * @param source Data source to examine

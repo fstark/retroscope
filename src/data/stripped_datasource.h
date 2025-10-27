@@ -3,7 +3,7 @@
 #include "data/datasource.h"
 #include "data/block.h"
 #include <memory>
-#include <format>
+#include <vector>
 
 // A data source that extracts data from another data source using a repeating pattern
 // For example, extracting 2048 bytes of data from every 2352-byte CD-ROM sector
@@ -18,14 +18,11 @@ private:
 
 public:
     stripped_datasource_t(std::shared_ptr<datasource_t> source,
-                           size_t sector_size,
-                           size_t skip_bytes,
-                           size_t data_bytes);
+                          size_t sector_size,
+                          size_t skip_bytes,
+                          size_t data_bytes);
 
-    std::string description() const override
-    {
-        return source_->description() + std::format(" [sector={}, skip={}, data={}]", sector_size_, skip_bytes_, data_bytes_);
-    }
+    std::string description() const override;
 
     block_t read_block(uint64_t offset, uint64_t length) override;
     uint64_t size() const override;

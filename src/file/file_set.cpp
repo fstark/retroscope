@@ -1,4 +1,5 @@
 #include "file/file_set.h"
+#include "file/file.h"
 #include <stdexcept>
 #include <iostream>
 

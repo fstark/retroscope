@@ -5,6 +5,7 @@
 #include "file/file_set.h"
 #include "file/disk.h"
 #include "file/folder.h"
+#include "file/file.h"
 #include "file/file_visitor.h"
 #include "data/apm_datasource.h"
 #include "data/dc42_datasource.h"

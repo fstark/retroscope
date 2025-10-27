@@ -36,3 +36,20 @@ std::string path_string(const std::vector<std::shared_ptr<Folder>> &path_vector)
     }
     return result;
 }
+
+void file_visitor_t::pre_visit(std::shared_ptr<Disk>)
+{
+}
+
+void file_visitor_t::post_visit()
+{
+}
+
+bool file_visitor_t::pre_visit_folder(std::shared_ptr<Folder>)
+{
+    return true;
+}
+
+void file_visitor_t::post_visit_folder(std::shared_ptr<Folder>)
+{
+}
