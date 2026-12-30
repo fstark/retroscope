@@ -1,12 +1,17 @@
 #include "mfs_partition.h"
+#include "data/datasource.h"
+#include "data/block.h"
+#include "mfs/mac_mfs.h"
+#include "mfs/mfs_fork.h"
+#include "file/file.h"
+#include "file/folder.h"
+#include "file/disk.h"
+#include "utils.h"
+#include <vector>
+#include <memory>
 
-// mfs_partition_t implementation
-mfs_partition_t::mfs_partition_t(std::shared_ptr<datasource_t> source)
-    : source_(source), root_folder_(nullptr)
-{
-}
-
-bool mfs_partition_t::is_mfs(std::shared_ptr<datasource_t> source)
+// Free function implementation
+bool is_mfs(std::shared_ptr<datasource_t> source)
 {
     // Need at least 1024 + some bytes to check for MFS MDB at offset 1024
     if (source->size() < 1536)
@@ -20,6 +25,12 @@ bool mfs_partition_t::is_mfs(std::shared_ptr<datasource_t> source)
 
     // Check MFS signature (0xD2D7 in big endian)
     return be16(mdb->drSigWord) == 0xD2D7;
+}
+
+// mfs_partition_t implementation
+mfs_partition_t::mfs_partition_t(std::shared_ptr<datasource_t> source)
+    : source_(source), root_folder_(nullptr)
+{
 }
 
 std::vector<uint8_t> mfs_partition_t::read_file_fork(const MFSDirectoryEntry *entry, bool is_resource_fork) const

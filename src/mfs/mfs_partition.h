@@ -1,43 +1,20 @@
 #pragma once
 
-#include <iostream>
-#include <fstream>
-#include <vector>
-#include <string>
-#include <cstring>
-#include <cstdint>
-#include <iomanip>
-#include <map>
-#include <algorithm>
-#include <array>
 #include <memory>
-#include <functional>
-#include "data/datasource.h"
-#include <format>
-#include <cassert>
-
-#include "mfs/mac_mfs.h"
-#include "utils.h"
-#include "file/file.h"
-#include "file/folder.h"
-#include "file/disk.h"
+#include <vector>
+#include <utility>
+#include <cstdint>
 #include "partition.h"
-#include "mfs/mfs_fork.h"
 
 // Forward declarations
-class mfs_partition_t;
-
-/**
- * Check if a data source contains an MFS partition.
- * @param source Data source to examine
- * @return True if the source appears to contain a valid MFS filesystem
- */
-bool is_mfs(std::shared_ptr<datasource_t> source);
+class datasource_t;
+struct MFSDirectoryEntry;
 
 /**
  * MFS (Macintosh File System) partition implementation.
  * Provides access to files and folders in classic Mac MFS volumes.
- * MFS is the original flat filesystem used by early Macintosh systems.
+ * MFS is the original flat filesystem used by early Macintosh systems,
+ * featuring a flat directory structure with all files stored in the root.
  */
 class mfs_partition_t : public partition_t
 {
@@ -78,11 +55,11 @@ public:
      * @return Shared pointer to the root folder containing all files
      */
     std::shared_ptr<Folder> get_root_folder() override;
-
-    /**
-     * Check if a data source contains an MFS partition.
-     * @param source Data source to examine
-     * @return True if the source appears to contain a valid MFS filesystem
-     */
-    static bool is_mfs(std::shared_ptr<datasource_t> source);
 };
+
+/**
+ * Check if a data source contains an MFS partition.
+ * @param source Data source to examine
+ * @return True if the source appears to contain a valid MFS filesystem
+ */
+bool is_mfs(std::shared_ptr<datasource_t> source);

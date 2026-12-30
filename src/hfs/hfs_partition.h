@@ -232,12 +232,7 @@ public:
 	 */
 	std::shared_ptr<Folder> get_root_folder() override { return root_folder; }
 
-	/**
-	 * Check if a data source contains an HFS partition.
-	 * @param source Data source to examine
-	 * @return True if the source appears to contain a valid HFS filesystem
-	 */
-	static bool is_hfs(std::shared_ptr<datasource_t> source);
+
 
 	/**
 	 * Get the allocation area start block.
