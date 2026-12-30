@@ -1,3 +1,5 @@
 #include "file/disk.h"
 
-// Disk implementation is header-only - no implementation needed
+Disk::Disk(const std::string &name, const std::string &path) : name_(name), path_(path)
+{
+}

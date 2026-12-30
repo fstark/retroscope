@@ -1,11 +1,15 @@
 #include "file/file.h"
 #include "file/folder.h"
+#include "fork.h"
 #include "utils.h"
 #include "utils/md5.h"
+#include "rsrc/rsrc.h"
 #include "rsrc/rsrc_parser.h"
 
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <format>
 
 namespace {
 
@@ -120,14 +124,14 @@ static int sFileCount = 0;
 #endif
 
 File::File(const std::shared_ptr<Disk> &disk, const std::string &name, const std::string &type,
-           const std::string &creator, 
+           const std::string &creator,
            std::unique_ptr<fork_t> data_fork,
            std::unique_ptr<fork_t> rsrc_fork)
     : disk_(disk), name_(name), sane_name_(sanitize_string(name)), type_(type), creator_(creator),
-      data_size_(data_fork ? data_fork->size() : 0), 
-      rsrc_size_(rsrc_fork ? rsrc_fork->size() : 0), 
+      data_size_(data_fork ? data_fork->size() : 0),
+      rsrc_size_(rsrc_fork ? rsrc_fork->size() : 0),
       parent_(nullptr),
-      data_fork_(std::move(data_fork)), 
+      data_fork_(std::move(data_fork)),
       rsrc_fork_(std::move(rsrc_fork))
 {
 #ifdef DEBUG_MEMORY
@@ -139,7 +143,7 @@ File::~File()
 {
 #ifdef DEBUG_MEMORY
     sFileCount--;
-    if (sFileCount==0)
+    if (sFileCount == 0)
         std::cout << std::format("**** All File deleted\n");
 #endif
 }
@@ -170,10 +174,12 @@ std::vector<std::shared_ptr<Folder>> File::retained_path() const
 
 std::vector<uint8_t> File::read_data(uint32_t offset, uint32_t size)
 {
-    if (!data_fork_) {
+    if (!data_fork_)
+    {
         return {};
     }
-    if (size == UINT32_MAX) {
+    if (size == UINT32_MAX)
+    {
         size = data_fork_->size() - offset;
     }
     return data_fork_->read(offset, size);
@@ -181,10 +187,12 @@ std::vector<uint8_t> File::read_data(uint32_t offset, uint32_t size)
 
 std::vector<uint8_t> File::read_rsrc(uint32_t offset, uint32_t size)
 {
-    if (!rsrc_fork_) {
+    if (!rsrc_fork_)
+    {
         return {};
     }
-    if (size == UINT32_MAX) {
+    if (size == UINT32_MAX)
+    {
         size = rsrc_fork_->size() - offset;
     }
     return rsrc_fork_->read(offset, size);
@@ -193,15 +201,20 @@ std::vector<uint8_t> File::read_rsrc(uint32_t offset, uint32_t size)
 std::string File::content_key() const
 {
     // Calculate MD5 of data fork
-    std::string data_md5 = "0";  // Default for empty data fork
-    if (data_size_ > 0) {
-        try {
+    std::string data_md5 = "0"; // Default for empty data fork
+    if (data_size_ > 0)
+    {
+        try
+        {
             auto data = read_data_all();
-            if (!data.empty()) {
+            if (!data.empty())
+            {
                 std::string data_str(data.begin(), data.end());
                 data_md5 = MD5(data_str).toStr();
             }
-        } catch (const std::exception& e) {
+        }
+        catch (const std::exception &e)
+        {
             // If we can't read the data, use a hash based on the error
             data_md5 = std::format("error_{}", data_size_);
         }
@@ -211,9 +224,9 @@ std::string File::content_key() const
     std::string rsrc_md5 = calculate_rsrc_md5();
     
     // Return enhanced key with content hashes (name excluded for content comparison)
-    std::string key = std::format("{}|{}|{}|{}|{}|{}", 
-                       type_, creator_, data_size_, rsrc_size_, data_md5, rsrc_md5);
-    
+    std::string key = std::format("{}|{}|{}|{}|{}|{}",
+                                  type_, creator_, data_size_, rsrc_size_, data_md5, rsrc_md5);
+
     return key;
 }
 
@@ -240,4 +253,19 @@ std::string File::calculate_rsrc_md5() const
     std::string clean_rsrc = extract_clean_rsrc_data(parser, rsrc);
     
     return MD5(clean_rsrc).toStr();
+}
+
+std::string File::key() const
+{
+    return std::format("{}|{}|{}|{}|{}", name_, type_, creator_, data_size_, rsrc_size_);
+}
+
+std::vector<uint8_t> File::read_data_all() const
+{
+    return const_cast<File *>(this)->read_data(0, data_size_);
+}
+
+std::vector<uint8_t> File::read_rsrc_all() const
+{
+    return const_cast<File *>(this)->read_rsrc(0, rsrc_size_);
 }

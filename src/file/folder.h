@@ -7,8 +7,14 @@
 // Forward declarations
 class File;
 
+/**
+ * Represents a folder in a Mac filesystem (MFS/HFS).
+ * Folders can contain both files and subfolders, forming a hierarchical directory structure.
+ * Provides methods to manage contained items and navigate the folder hierarchy.
+ */
 class Folder : public std::enable_shared_from_this<Folder>
 {
+private:
 	std::string name_;
 	std::string sane_name_;
 	std::vector<std::shared_ptr<File>> files_;
@@ -17,34 +23,77 @@ class Folder : public std::enable_shared_from_this<Folder>
 	std::shared_ptr<Folder> retained_folder_;
 
 public:
+	/**
+	 * Construct a Folder with the given name.
+	 * @param name The folder name (will be sanitized for display)
+	 */
 	Folder(const std::string &name);
+
 	~Folder();
+
+	/**
+	 * Add a file to this folder.
+	 * @param file Shared pointer to the file to add
+	 */
 	void add_file(std::shared_ptr<File> file);
+
+	/**
+	 * Add a subfolder to this folder.
+	 * @param folder Shared pointer to the folder to add
+	 */
 	void add_folder(std::shared_ptr<Folder> folder);
 
+	/**
+	 * Get the sanitized folder name.
+	 * @return The folder name suitable for display
+	 */
 	const std::string &name() const { return sane_name_; }
-	const std::vector<std::shared_ptr<File>> &files() const { return files_; }
-	const std::vector<std::shared_ptr<Folder>> &folders() const { return folders_; }
-	Folder *parent() const { return parent_; }
-	void set_parent(Folder *parent) { parent_ = parent; }
-	std::shared_ptr<Folder> retained_folder() const { return retained_folder_; }
-	void retain_folder()
-	{
-		if (parent_)
-		{
-			retained_folder_ = parent_->shared_from_this();
-			retained_folder_->retain_folder();
-		}
-	}
-	void release()
-	{
-		files_.clear();
-		for (auto &folder : folders_)
-		{
-			folder->release();
-		}
-		folders_.clear();
-	}
 
+	/**
+	 * Get all files contained in this folder.
+	 * @return Vector of shared pointers to files
+	 */
+	const std::vector<std::shared_ptr<File>> &files() const { return files_; }
+
+	/**
+	 * Get all subfolders contained in this folder.
+	 * @return Vector of shared pointers to subfolders
+	 */
+	const std::vector<std::shared_ptr<Folder>> &folders() const { return folders_; }
+
+	/**
+	 * Get the parent folder containing this folder.
+	 * @return Pointer to parent folder, or nullptr if at root
+	 */
+	Folder *parent() const { return parent_; }
+
+	/**
+	 * Set the parent folder for this folder.
+	 * @param parent Pointer to the parent folder
+	 */
+	void set_parent(Folder *parent) { parent_ = parent; }
+
+	/**
+	 * Get the retained parent folder reference.
+	 * @return Shared pointer to retained parent, or nullptr
+	 */
+	std::shared_ptr<Folder> retained_folder() const { return retained_folder_; }
+
+	/**
+	 * Retain a reference to the parent folder hierarchy.
+	 * Ensures parent folders stay alive while this folder exists.
+	 */
+	void retain_folder();
+
+	/**
+	 * Release all contained files and folders recursively.
+	 * Clears all references to contained items.
+	 */
+	void release();
+
+	/**
+	 * Get the full path from root to this folder.
+	 * @return Vector of folders from root to this folder
+	 */
 	std::vector<std::shared_ptr<Folder>> path();
 };

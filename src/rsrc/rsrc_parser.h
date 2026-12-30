@@ -1,19 +1,22 @@
 #pragma once
 
-#include "rsrc/mac_rsrc.h"
-#include "rsrc/rsrc.h"
 #include <cstdint>
 #include <functional>
 #include <vector>
+#include <string>
+#include "rsrc/mac_rsrc.h"
+
+// Forward declarations
+class rsrc_t;
 
 /**
  * Macintosh Resource Fork Parser.
  * Provides parsing and access to resources stored in Macintosh resource forks.
- * 
+ *
  * Resource forks contain structured data including application code, dialog templates,
  * icons, strings, and other resources organized by type and ID. This parser handles
  * the complex resource fork format with proper validation and error handling.
- * 
+ *
  * Usage:
  *   auto parser = rsrc_parser_t(fork_size, read_function);
  *   if (parser.is_valid()) {
@@ -32,10 +35,10 @@ public:
     using read_function_t = std::function<std::vector<uint8_t>(uint32_t offset, uint32_t size)>;
 
 private:
-    uint32_t size_;              ///< Total size of the resource fork
-    read_function_t read_func_;  ///< Function to read data from the fork
-    ResourceHeader header_;      ///< Cached resource fork header
-    bool header_valid_;          ///< True if header passed validation
+    uint32_t size_;             ///< Total size of the resource fork
+    read_function_t read_func_; ///< Function to read data from the fork
+    ResourceHeader header_;     ///< Cached resource fork header
+    bool header_valid_;         ///< True if header passed validation
 
     /**
      * Initialize and validate the resource header.
@@ -63,7 +66,7 @@ public:
      * Get the raw resource header structure.
      * @return Reference to the parsed ResourceHeader (big-endian values)
      */
-    const ResourceHeader& get_header() const { return header_; }
+    const ResourceHeader &get_header() const { return header_; }
 
     /**
      * Get the offset to the resource data area.
@@ -100,7 +103,7 @@ public:
      * Parse and extract all resources from the fork.
      * Performs complete parsing of the resource map, type list, reference lists,
      * and resource data. Resources are returned sorted by type then by ID.
-     * 
+     *
      * @return Vector of rsrc_t objects representing all resources
      * @throws std::runtime_error if parsing fails or fork is invalid
      */
@@ -110,10 +113,10 @@ public:
      * Iterate through all resources of a specific type.
      * Calls the provided function for each resource matching the specified type.
      * Uses get_resources internally to obtain all resources, then filters by type.
-     * 
+     *
      * @param type 4-character resource type code to filter by (e.g., "CODE", "PICT")
      * @param visitor Function to call for each matching resource
      * @throws std::runtime_error if parsing fails or fork is invalid
      */
-    void iterate_resources(const std::string& type, std::function<void(const rsrc_t&)> visitor) const;
+    void iterate_resources(const std::string &type, std::function<void(const rsrc_t &)> visitor) const;
 };

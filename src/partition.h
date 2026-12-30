@@ -1,19 +1,15 @@
 #pragma once
 
 #include <memory>
-#include <string>
-#include <vector>
-#include "data/data.h"
-#include "file/file.h"
-#include "file/file_visitor.h"
-
-class datasource_t;
+#include "data/datasource.h"
+#include "file/folder.h"
 
 /**
  * Abstract base class for filesystem partitions.
  * Provides a unified interface for both MFS and HFS partitions.
  */
-class partition_t {
+class partition_t
+{
 public:
     virtual ~partition_t() = default;
 

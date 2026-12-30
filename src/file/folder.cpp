@@ -22,7 +22,7 @@ Folder::~Folder()
 {
 #ifdef DEBUG_MEMORY
     sFolderCount--;
-    if (sFolderCount==0)
+    if (sFolderCount == 0)
         std::cout << std::format("**** All Folder deleted\n");
 #endif
 }
@@ -59,4 +59,23 @@ std::vector<std::shared_ptr<Folder>> Folder::path()
     }
     std::reverse(result.begin(), result.end());
     return result;
+}
+
+void Folder::retain_folder()
+{
+    if (parent_)
+    {
+        retained_folder_ = parent_->shared_from_this();
+        retained_folder_->retain_folder();
+    }
+}
+
+void Folder::release()
+{
+    files_.clear();
+    for (auto &folder : folders_)
+    {
+        folder->release();
+    }
+    folders_.clear();
 }

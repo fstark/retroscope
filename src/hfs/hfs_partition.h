@@ -12,7 +12,8 @@
 #include <array>
 #include <memory>
 #include <functional>
-#include "data/data.h"
+#include "data/datasource.h"
+#include "data/block.h"
 #include <format>
 #include <cassert>
 
@@ -21,7 +22,6 @@
 #include "file/file.h"
 #include "file/folder.h"
 #include "file/disk.h"
-#include "data/data.h"
 #include "partition.h"
 #include "hfs/hfs_fork.h"
 
@@ -52,8 +52,8 @@ public:
 	 */
 	struct extent_t
 	{
-		uint16_t start;  ///< Starting allocation block number
-		uint16_t count;  ///< Number of consecutive blocks
+		uint16_t start; ///< Starting allocation block number
+		uint16_t count; ///< Number of consecutive blocks
 	};
 
 private:
@@ -67,13 +67,13 @@ public:
 	 * @param partition Reference to the HFS partition containing this file
 	 */
 	hfs_file_t(hfs_partition_t &partition) : partition_(partition) {}
-	
+
 	/**
 	 * Construct an HFS file with known logical size.
 	 * @param partition Reference to the HFS partition containing this file
 	 * @param logical_size Logical size of the file in bytes
 	 */
-	hfs_file_t(hfs_partition_t &partition, uint32_t logical_size) 
+	hfs_file_t(hfs_partition_t &partition, uint32_t logical_size)
 		: partition_(partition), logical_size_(logical_size) {}
 
 	/**
@@ -81,20 +81,20 @@ public:
 	 * @param extend The extent to add
 	 */
 	void add_extent(const extent_t &extend);
-	
+
 	/**
 	 * Add an extent with continuity validation.
 	 * @param start_block Expected starting block number for validation
 	 * @param extent The extent to add
 	 */
 	void add_extent(uint16_t start_block, const extent_t &extent);
-	
+
 	/**
 	 * Get the partition containing this file.
 	 * @return Reference to the HFS partition
 	 */
 	hfs_partition_t &partition() { return partition_; }
-	
+
 	/**
 	 * Convert a file-relative block number to absolute disk block.
 	 * @param block File-relative block number
@@ -113,10 +113,11 @@ public:
 	 * Set the logical size of this file.
 	 * @param size Logical size in bytes
 	 */
-	void set_logical_size(uint32_t size) { 
-		logical_size_ = size; 
+	void set_logical_size(uint32_t size)
+	{
+		logical_size_ = size;
 	}
-	
+
 	/**
 	 * Get the logical size of this file.
 	 * @return Logical size in bytes
@@ -128,7 +129,7 @@ public:
 	 * @return Vector containing all file data
 	 */
 	std::vector<uint8_t> read() const;
-	
+
 	/**
 	 * Read a portion of the file.
 	 * @param offset Byte offset from start of file
@@ -148,7 +149,7 @@ public:
 	 * @return Const reference to the extents vector
 	 */
 	const std::vector<extent_t> &extents() const { return extents_; }
-	
+
 	/**
 	 * Check if this file has any extents.
 	 * @return True if the file has extents
@@ -170,7 +171,7 @@ class hfs_partition_t : public partition_t, public std::enable_shared_from_this<
 
 	hfs_file_t extents_;
 	hfs_file_t catalog_;
-	
+
 	// Map to store complete files: (fileID, forkType) -> hfs_file_t
 	// forkType: 0 = data fork, 0xFF = resource fork
 	std::map<std::pair<uint32_t, uint8_t>, hfs_file_t> files_;
@@ -181,7 +182,7 @@ class hfs_partition_t : public partition_t, public std::enable_shared_from_this<
 	 * @return Block data
 	 */
 	block_t read(uint64_t blockOffset) const;
-	
+
 	/**
 	 * Initialize basic partition metadata (allocation info, extents, catalog setup).
 	 * This is safe to call during construction.
@@ -204,7 +205,7 @@ class hfs_partition_t : public partition_t, public std::enable_shared_from_this<
 	 * @param forkType Fork type (0=data, 0xFF=resource)
 	 * @return Pointer to hfs_file_t or nullptr if not found
 	 */
-	const hfs_file_t* get_file(uint32_t fileID, uint8_t forkType) const;
+	const hfs_file_t *get_file(uint32_t fileID, uint8_t forkType) const;
 
 public:
 	/**
@@ -230,26 +231,21 @@ public:
 	 * @return Shared pointer to the root folder
 	 */
 	std::shared_ptr<Folder> get_root_folder() override { return root_folder; }
-	
-	/**
-	 * Check if a data source contains an HFS partition.
-	 * @param source Data source to examine
-	 * @return True if the source appears to contain a valid HFS filesystem
-	 */
-	static bool is_hfs(std::shared_ptr<datasource_t> source);
+
+
 
 	/**
 	 * Get the allocation area start block.
 	 * @return Starting block number of allocation area
 	 */
 	uint64_t allocation_start() { return allocationStart_; }
-	
+
 	/**
 	 * Get the allocation block size.
 	 * @return Size of allocation blocks in bytes
 	 */
 	uint32_t allocation_block_size() { return allocationBlockSize_; }
-	
+
 	/**
 	 * Read an allocated block from the volume.
 	 * @param block Allocation block number
@@ -260,35 +256,38 @@ public:
 
 	/**
 	 * Read data from the allocation zone.
-	 * 
+	 *
 	 * Note: This method may return fewer bytes than requested if:
 	 * - The request would exceed partition boundaries
 	 * - The request crosses allocation block boundaries
 	 * - End of file/extent is reached
-	 * 
+	 *
 	 * Callers must check the actual size of the returned block_t
 	 * using block_t.size() rather than assuming the requested size.
-	 * 
+	 *
 	 * @param offset Byte offset within allocation zone
 	 * @param size Number of bytes to read (may receive less)
 	 * @return Block containing the actual data read (use .size() for actual bytes)
 	 */
-	block_t read_allocation(uint64_t offset, uint32_t size) {
+	block_t read_allocation(uint64_t offset, uint32_t size)
+	{
 #ifdef VERBOSE
 		std::cout << std::format("read_allocation({},{})\n", offset, size);
 #endif
-		
-		if (!datasource_) {
+
+		if (!datasource_)
+		{
 			throw std::runtime_error("Null datasource");
 		}
 
 		uint64_t disk_offset = static_cast<uint64_t>(allocationStart_) * 512 + offset;
-		
+
 		// Check bounds to prevent reading beyond partition
-		if (disk_offset + size > datasource_->size()) {
+		if (disk_offset + size > datasource_->size())
+		{
 			throw std::out_of_range("Read beyond partition bounds");
 		}
-		
+
 		return datasource_->read_block(disk_offset, size);
 	}
 
@@ -297,16 +296,15 @@ public:
 	 * @param catalogExtendStartBlock Starting block of catalog
 	 */
 	void readCatalogHeader(uint64_t catalogExtendStartBlock);
-	
+
 	/**
 	 * Read catalog root (legacy method).
 	 * @param rootNode Root node number
 	 */
 	void readCatalogRoot(uint16_t rootNode);
-	
+
 	/**
 	 * Dump the extents B-tree for debugging.
 	 */
 	void dumpextentTree();
 };
-

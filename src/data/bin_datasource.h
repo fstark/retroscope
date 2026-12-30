@@ -1,8 +1,7 @@
 #pragma once
 
-#include "data/data.h"
+#include "data/datasource.h"
 #include <memory>
-#include <vector>
 
 // Creates a data source for CD-ROM BIN files
 // BIN files contain raw CD-ROM sectors with sync patterns and error correction
