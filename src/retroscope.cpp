@@ -319,9 +319,17 @@ public:
             }
         }
         
-        // Sort the groups by the name of the first file in each group
+        // Sort the groups by the path of the first file in each group
         std::sort(duplicate_groups.begin(), duplicate_groups.end(),
                  [](const auto& a, const auto& b) {
+                     std::string path_a = string_from_path(a.second[0]->retained_path());
+                     std::string path_b = string_from_path(b.second[0]->retained_path());
+                     
+                     // If paths are different, sort by path
+                     if (path_a != path_b) {
+                         return path_a < path_b;
+                     }
+                     // If paths are the same, sort by filename
                      return a.second[0]->name() < b.second[0]->name();
                  });
         
