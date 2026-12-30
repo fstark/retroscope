@@ -1,7 +1,5 @@
 #include "data/bin_datasource.h"
 #include "data/stripped_datasource.h"
-#include <format>
-#include <iostream>
 
 // CD-ROM Mode 1 sector structure:
 // - 16 bytes: sync pattern + header
@@ -38,9 +36,6 @@ bool is_bin_file(std::shared_ptr<datasource_t> source) {
             return false;
         }
     }
-    
-    std::clog << std::format("Detected CD-ROM BIN file: {} sectors of {} bytes each\n", 
-                           source->size() / CDROM_SECTOR_SIZE, CDROM_SECTOR_SIZE);
     
     return true;
 }

@@ -7,6 +7,10 @@
 #include "file/folder.h"
 #include "file/disk.h"
 #include "utils.h"
+#include "report.h"
+#include <algorithm>
+#include <stdexcept>
+#include <tuple>
 #include <vector>
 #include <memory>
 
@@ -24,7 +28,7 @@ bool is_mfs(std::shared_ptr<datasource_t> source)
     const MFSMasterDirectoryBlock *mdb = static_cast<const MFSMasterDirectoryBlock *>(mdb_block.data());
 
     // Check MFS signature (0xD2D7 in big endian)
-    return be16(mdb->drSigWord) == 0xD2D7;
+    return be16(mdb->drSigWord) == 0xD2D7 && be32(mdb->drAlBlkSiz) != 0 && be32(mdb->drAlBlkSiz) % 512 == 0;
 }
 
 // mfs_partition_t implementation
@@ -44,29 +48,40 @@ std::vector<uint8_t> mfs_partition_t::read_file_fork(const MFSDirectoryEntry *en
         return {}; // Empty fork
     }
 
-    // We need to read the MDB again to get allocation block size
     block_t mdb_block = source_->read_block(1024, 512);
     const MFSMasterDirectoryBlock *mdb = static_cast<const MFSMasterDirectoryBlock *>(mdb_block.data());
 
     uint32_t alloc_block_size = be32(mdb->drAlBlkSiz);
-    uint16_t first_alloc_block = be16(mdb->drAlBlSt);
+    uint64_t alloc_area_start = be16(mdb->drAlBlSt) * 512ull;
+    uint32_t block_count = be16(mdb->drNmAlBlks);
 
-    // Calculate the actual disk offset
-    // From MFS spec: "Like FAT, allocation blocks are numbered starting from 2.
-    // However, unlike FAT, the block map begins with allocation block 2 instead
-    // of skipping the first two entries."
-    // This means allocation block numbers in directory entries start from 2
-    uint32_t alloc_area_start = first_alloc_block * 512;
+    // The map follows the volume information, 64 bytes into the block. It has 12 bits for each
+    // allocation block: the number of the file's next block, or 1 for its last one.
+    // The first allocation block is number 2.
+    uint64_t map_start = 1024 + sizeof(MFSMasterDirectoryBlock);
+    block_t map_block = source_->read_block(map_start, (block_count * 3 + 1) / 2);
+    const uint8_t *map = static_cast<const uint8_t *>(map_block.data());
 
-    // Subtract 2 because allocation blocks are numbered starting from 2
-    uint32_t adjusted_alloc_block = (start_block >= 2) ? start_block - 2 : 0;
-    uint32_t start_offset = alloc_area_start + (adjusted_alloc_block * alloc_block_size);
+    std::vector<uint8_t> result;
+    result.reserve(fork_size);
+    uint32_t block = start_block;
+    while (result.size() < fork_size)
+    {
+        if (block < 2 || block >= block_count + 2)
+        {
+            throw std::runtime_error("The file is damaged: its blocks end before its size");
+        }
+        uint32_t index = block - 2;
+        uint64_t offset = alloc_area_start + uint64_t(index) * alloc_block_size;
+        uint32_t length = std::min<uint32_t>(alloc_block_size, fork_size - result.size());
+        block_t content = source_->read_block(offset, length);
+        const uint8_t *bytes = static_cast<const uint8_t *>(content.data());
+        result.insert(result.end(), bytes, bytes + length);
 
-    // Read the fork content
-    block_t fork_block = source_->read_block(start_offset, fork_size);
-    const uint8_t *fork_data = static_cast<const uint8_t *>(fork_block.data());
-
-    return std::vector<uint8_t>(fork_data, fork_data + fork_size);
+        const uint8_t *entry = map + index * 3 / 2;
+        block = (index & 1) ? ((entry[0] & 0x0F) << 8) | entry[1] : (entry[0] << 4) | (entry[1] >> 4);
+    }
+    return result;
 }
 
 std::pair<std::vector<uint8_t>, std::vector<uint8_t>> mfs_partition_t::read_file_content(const MFSDirectoryEntry *entry) const
@@ -163,8 +178,16 @@ void mfs_partition_t::build_root_folder()
                 std::string type = string_from_code(be32(entry->deType));
                 std::string creator = string_from_code(be32(entry->deCreator));
 
-                // Read the actual file content
-                auto [data_content, rsrc_content] = read_file_content(entry);
+                // Read the actual file content. A damaged file must not hide the others.
+                std::vector<uint8_t> data_content, rsrc_content;
+                try
+                {
+                    std::tie(data_content, rsrc_content) = read_file_content(entry);
+                }
+                catch (const std::exception &e)
+                {
+                    not_read(source_->description() + " > " + volume_name + ":" + filename, e.what());
+                }
 
                 // Create File with forks
                 std::unique_ptr<fork_t> data_fork;
@@ -182,6 +205,8 @@ void mfs_partition_t::build_root_folder()
                 // Create File object
                 auto file = std::make_shared<File>(disk, filename, type, creator,
                                                    std::move(data_fork), std::move(rsrc_fork));
+
+                file->set_dates(be32(entry->deCrDate), be32(entry->deMdDate));
 
                 // Add file to root folder
                 root_folder_->add_file(file);

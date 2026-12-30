@@ -42,3 +42,5 @@
 
 large_samples/
 retroscope
+__pycache__/
+.claude/worktrees/

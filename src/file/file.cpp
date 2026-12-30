@@ -224,8 +224,8 @@ std::string File::content_key() const
     std::string rsrc_md5 = calculate_rsrc_md5();
     
     // Return enhanced key with content hashes (name excluded for content comparison)
-    std::string key = std::format("{}|{}|{}|{}|{}|{}",
-                                  type_, creator_, data_size_, rsrc_size_, data_md5, rsrc_md5);
+    std::string key = std::format("{}|{}|{}|{}|{}",
+                                  type_, creator_, data_size_, data_md5, rsrc_md5);
 
     return key;
 }

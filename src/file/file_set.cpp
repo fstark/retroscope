@@ -19,6 +19,8 @@ void FileSet::add_file(std::shared_ptr<File> file)
     // Debug: Log the file path when adding to FileSet
 
     std::string key = make_key(file->name(), file->type(), file->creator());
+    if (by_content_)
+        key += "|" + file->content_key();
 
     auto it = groups_.find(key);
     if (it != groups_.end())

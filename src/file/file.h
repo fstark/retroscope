@@ -29,6 +29,8 @@ private:
 	std::shared_ptr<Folder> retained_folder_;
 	std::unique_ptr<fork_t> data_fork_;
 	std::unique_ptr<fork_t> rsrc_fork_;
+	uint32_t created_ = 0;
+	uint32_t modified_ = 0;
 
 public:
 	/**
@@ -60,6 +62,9 @@ public:
 	 */
 	const std::string &name() const { return sane_name_; }
 
+	/** The name as it is on the disk, in UTF-8. */
+	const std::string &raw_name() const { return name_; }
+
 	/**
 	 * Get the file type code.
 	 * @return Four-character type code
@@ -71,6 +76,17 @@ public:
 	 * @return Four-character creator code
 	 */
 	const std::string &creator() const { return creator_; }
+
+	/**
+	 * Dates, in seconds since 1 January 1904, in the local time of the Mac. 0 if unknown.
+	 */
+	uint32_t created() const { return created_; }
+	uint32_t modified() const { return modified_; }
+	void set_dates(uint32_t created, uint32_t modified)
+	{
+		created_ = created;
+		modified_ = modified;
+	}
 
 	/**
 	 * Get the size of the data fork.

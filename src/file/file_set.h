@@ -35,6 +35,7 @@ public:
 private:
     // Key: "name|type|creator", Value: FileGroup
     std::map<std::string, std::unique_ptr<FileGroup>> groups_;
+    bool by_content_ = false;
 
     /**
      * Generate a unique key for a file based on name, type, and creator.
@@ -46,6 +47,11 @@ public:
      * Default constructor.
      */
     FileSet() = default;
+
+    /**
+     * @param by_content True to put files of the same name but different content in different groups
+     */
+    explicit FileSet(bool by_content) : by_content_(by_content) {}
 
     /**
      * Add a file to the set. If a group with the same name/type/creator already exists,

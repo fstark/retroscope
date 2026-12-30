@@ -55,11 +55,12 @@ static bool isDC42(std::shared_ptr<datasource_t> source)
 
     // Total size must match exactly: 84 + data + tags
     uint64_t expect = 84ull + uint64_t(dataSize) + uint64_t(tagSize);
-    if (source->size() != expect)
+    if (dataSize == 0 || source->size() < expect)
         return false;
 
-    // Format byte sanity: zero is unlikely for valid DC42
-    if (h.format == 0)
+    // Some copies have bytes after the end. DiskCopy's own mark then says that it is an image.
+    bool hasMark = h.reserved[0] == 0x01 && h.reserved[1] == 0x00;
+    if (source->size() != expect && !hasMark)
         return false;
 
     return true;
@@ -76,7 +77,8 @@ std::shared_ptr<datasource_t> make_dc42_datasource(std::shared_ptr<datasource_t>
     // DC42 files have an 84-byte header, so we create a range source
     // that skips the first 84 bytes to access the actual disk data
     uint64_t dc42_header_size = 84;
-    uint64_t data_size = source->size() - dc42_header_size;
+    block_t header = source->read_block(0, 84);
+    uint64_t data_size = be32(static_cast<const uint8_t *>(header.data()) + 0x40); // without the tags
 
     return std::make_shared<range_datasource_t>(source, dc42_header_size, data_size);
 }

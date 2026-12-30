@@ -49,6 +49,9 @@ public:
 	 */
 	const std::string &name() const { return sane_name_; }
 
+	/** The name as it is on the disk, in UTF-8. */
+	const std::string &raw_name() const { return name_; }
+
 	/**
 	 * Get all files contained in this folder.
 	 * @return Vector of shared pointers to files
