@@ -148,7 +148,7 @@ static std::shared_ptr<File> read_file(const std::shared_ptr<Disk> &disk, const 
     auto file = std::make_shared<File>(disk, composed(path.filename().string()), type, creator,
                                        memory_fork(read_all(path)), memory_fork(std::move(resources)));
     struct stat status;
-    if (stat(path.c_str(), &status) == 0)
+    if (stat(path.c_str(), &status) == 0 || stat(double_path.c_str(), &status) == 0)
 #ifdef __APPLE__
         file->set_dates(mac_date(status.st_birthtimespec), mac_date(status.st_mtimespec));
 #else
@@ -175,8 +175,13 @@ static void read_folder(const std::shared_ptr<Disk> &disk, const fs::path &path,
             folder->add_folder(inner);
             read_folder(disk, entry.path(), inner);
         }
-        else if (entry.is_regular_file() && !name.starts_with("._"))
+        else if (!entry.is_regular_file())
+            continue;
+        else if (!name.starts_with("._"))
             folder->add_file(read_file(disk, entry.path(), path / ("._" + name)));
+        else if (auto data_path = path / name.substr(2); !fs::exists(data_path))
+            //  A file without a data fork, as most applications are, only has its companion
+            folder->add_file(read_file(disk, data_path, entry.path()));
     }
 }
 

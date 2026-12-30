@@ -59,9 +59,10 @@ static std::string closed_format(datasource_t &source, const std::string &name, 
         return "StuffIt archive";
     if (has(0, "PMag") || has(0, "PMa4"))
         return "PackIt archive";
-    //  Compact Pro starts with 1, the number of the volume, 2 bytes, and where its directory is
+    //  Compact Pro starts with 1, the number of the volume, 2 bytes, and where its directory is.
+    //  A file on our own computer has no type.
     bool has_directory = has(0, "\x01\x01") && head.size() >= 8 && be32(reinterpret_cast<const uint8_t *>(head.data()) + 4) < source.size();
-    if (type == "PACT" || (type == "APPL" && has_directory))
+    if (type == "PACT" || ((type == "APPL" || type.empty()) && has_directory))
         return "Compact Pro archive";
     if (has(0, "SVCT") || has(0, "VISE"))
         return "Installer VISE archive";

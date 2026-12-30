@@ -160,7 +160,8 @@ def test_archive(folder):
     application = make.resource_fork([(b"vers", 1, version("4.5")), (b"CODE", 0, content(100))])
     packed = io.BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
-        archive.writestr("Folder/Appliqué", b"")
+        archive.writestr("Folder/With data", b"some")
+        archive.writestr("__MACOSX/Folder/._With data", make.apple_double(b"TEXT", b"ttxt", application))
         archive.writestr("__MACOSX/Folder/._Appliqué", make.apple_double(b"APPL", b"APPQ", application))
         archive.writestr("Folder/Floppy", make.mfs(FILES))
     path = folder / "disk"
@@ -169,7 +170,8 @@ def test_archive(folder):
     check(errors, "", "errors")
     inside = {f["name"]: f for f in found}
     check_files([f for f in found if f["image"].endswith("Floppy")], FILES, "Test MFS")
-    program = inside["Appliqué"]
+    check((inside["With data"]["type"], inside["With data"]["data"], inside["With data"]["rsrc"]), ("TEXT", 4, len(application)), "file with both forks")
+    program = inside["Appliqué"]  # has no data fork: unar only writes its companion file
     check((program["path"], program["type"], program["creator"], program["version"], program["rsrc_md5"]),
           ("Things.zip:Folder", "APPL", "APPQ", "4.5", md5(application)), "application in the archive")
 
