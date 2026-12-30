@@ -47,7 +47,7 @@ static void expand_source(const source_t &source, std::vector<source_t> &result,
 }
 
 //  The name of a format that holds files, but that we can't open. Empty if we don't know it.
-static std::string closed_format(datasource_t &source, const std::string &type)
+static std::string closed_format(datasource_t &source, const std::string &name, const std::string &type)
 {
     auto block = source.read_block(0, std::min<uint64_t>(source.size(), 2048));
     std::string_view head(static_cast<const char *>(block.data()), block.size());
@@ -59,8 +59,14 @@ static std::string closed_format(datasource_t &source, const std::string &type)
         return "StuffIt archive";
     if (has(0, "PMag") || has(0, "PMa4"))
         return "PackIt archive";
-    if (type == "PACT")
+    //  Compact Pro starts with 1, the number of the volume, 2 bytes, and where its directory is
+    bool has_directory = has(0, "\x01\x01") && head.size() >= 8 && be32(reinterpret_cast<const uint8_t *>(head.data()) + 4) < source.size();
+    if (type == "PACT" || (type == "APPL" && has_directory))
         return "Compact Pro archive";
+    if (has(0, "SVCT") || has(0, "VISE"))
+        return "Installer VISE archive";
+    if (has(0, "\x41\xA7") || has(0, "\x3A\xF1"))
+        return "installer in several parts, made with StuffIt InstallerMaker";
     if (type == "DDAR" || has(0, std::string_view("\xAB\xCD\x00\x54", 4)))
         return "DiskDoubler archive";
     if (has(0, "PK\x03\x04"))
@@ -77,6 +83,12 @@ static std::string closed_format(datasource_t &source, const std::string &type)
         return "HFS Plus disk";
     if (type == "dImg" || type == "dimg" || type == "DDim" || type == "rohd" || type == "hdrv")
         return "disk image, compressed or of an unknown kind";
+
+    //  An installer that keeps its files in a way that we don't know
+    const uint64_t large = 30000;
+    bool is_installer = has_case_insensitive_substring(name, "instal") || has_case_insensitive_substring(name, ".sea");
+    if (is_installer && source.size() >= large && type != "TEXT" && type != "PICT")
+        return "installer of an unknown kind";
     return "";
 }
 
@@ -96,7 +108,7 @@ static bool scan_disks(const source_t &source, file_visitor_t &visitor, int dept
             auto partition = partition_t::create(disk);
             if (!partition)
             {
-                if (disk != source && disk->size() >= 2048 && closed_format(*disk, "") == "HFS Plus disk")
+                if (disk != source && disk->size() >= 2048 && closed_format(*disk, "", "") == "HFS Plus disk")
                     not_read(disk->description(), "HFS Plus disk");
                 continue;
             }
@@ -123,8 +135,8 @@ static void scan_inside(const source_t &source, const source_t &image, const std
     if (scan_disks(image ? image : source, visitor, depth))
         return;
 
-    auto format = source->size() ? closed_format(*source, type) : "empty file";
-    if (format.ends_with("archive") || format.ends_with("BinHex file") || format.starts_with("gzip"))
+    auto format = source->size() ? closed_format(*source, name, type) : "empty file";
+    if ((format.ends_with("archive") && !format.starts_with("Installer VISE")) || format.ends_with("BinHex file") || format.starts_with("gzip"))
     {
         bool is_mac_archive = !format.starts_with("Zip") && !format.starts_with("gzip");
         if (auto root = open_archive(*source, name, is_mac_archive))

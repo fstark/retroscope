@@ -178,11 +178,14 @@ def test_archives_are_reported(folder):
     files = [("Tool.sit", b"SITD", b"SIT!", b"SIT!" + bytes(6) + b"rLau" + content(500), b""),
              ("New.sit", b"SITD", b"SIT!", b"StuffIt (c)1997-1999 Aladdin" + content(500), b""),
              ("Game.cpt", b"PACT", b"CPCT", content(500), b""),
+             ("Demo.sea", b"APPL", b"EXTR", b"\1\1\0\0" + struct.pack(">I", 300) + content(500), b""),
+             ("Product", b"APPL", b"VIS3", b"SVCT" + content(500), b""),
+             ("Installer", b"APPL", b"????", content(40000), b""),
              ("Text.hqx", b"TEXT", b"ttxt", b"(This file must be converted with BinHex 4.0)" + content(50), b"")]
     path = folder / "disk"
     path.write_bytes(make.hfs(files))
     found, errors = listed(path)
-    check(len(found), 4, "files")
+    check(len(found), len(files), "files")
     for name, *_ in files:
         check(f"Test HFS:{name}" in errors, True, f"{name} is reported")
 

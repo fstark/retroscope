@@ -24,7 +24,7 @@ Retroscope has been created to become a tool that pull all the info from directo
 Archives (StuffIt, Compact Pro, BinHex, Zip...) need the [unar](https://theunarchiver.com/command-line)
 program: `brew install unar`. Without it, they are listed as not read.
 
-Not read yet: HFS Plus disks, images compressed with KenCode, the formats of most installers.
+Not read yet, but reported: HFS Plus disks, images compressed with KenCode, the formats of most installers.
 
 ## How to use?
 

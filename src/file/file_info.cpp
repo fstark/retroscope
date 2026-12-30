@@ -114,6 +114,8 @@ file_info_t read_file_info(const File &file)
         auto rsrc = file.read_rsrc_all();
         if (data.size() != file.data_size() || rsrc.size() != file.rsrc_size())
             info.error = "the disk ends before the file";
+        for (size_t i = 0; i < std::min<size_t>(16, data.size()); i++)
+            info.data_start += std::format("{:02x}", data[i]);
         if (!data.empty())
             info.data_md5 = MD5(std::string(data.begin(), data.end())).toStr();
         if (!rsrc.empty())
@@ -174,6 +176,7 @@ std::string json_from_file(const File &file)
     add("signature", info.signature);
     if (info.minimum_kb)
         json += std::format(",\"minimum_kb\":{},\"preferred_kb\":{}", info.minimum_kb, info.preferred_kb);
+    add("data_start", info.data_start);
     add("data_md5", info.data_md5);
     add("rsrc_md5", info.rsrc_md5);
     add("error", info.error);

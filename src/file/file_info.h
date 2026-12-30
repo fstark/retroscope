@@ -18,6 +18,7 @@ struct file_info_t
     uint32_t minimum_kb = 0;  ///< Memory that it needs, from 'SIZE'. 0 if it doesn't say
     uint32_t preferred_kb = 0;
     std::map<std::string, int> resources; ///< Number of resources of each type
+    std::string data_start;               ///< First 16 bytes of the data fork, in hexadecimal: they tell the format
     std::string data_md5;                 ///< Empty if the fork is empty
     std::string rsrc_md5;
     std::string error; ///< Why the file couldn't be read completely
