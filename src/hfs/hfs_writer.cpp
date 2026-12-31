@@ -356,7 +356,7 @@ namespace
         }
 
     public:
-        bytes_t make(const std::string &disk_name, const hfs_item_t &root)
+        bytes_t make(const std::string &disk_name, const hfs_item_t &root, uint64_t free_bytes)
         {
             //  A leaf has at least 3 records. The Finder adds some, and a tree has more than its leaves.
             const uint32_t most_nodes = 2048; // more would need another kind of node, for the map
@@ -369,7 +369,7 @@ namespace
             for (block_size_ = sector;; block_size_ *= 2)
             {
                 auto content = space_for(root, block_size_);
-                auto needed = content + std::max<uint64_t>(65536, content / 20) + (wanted_nodes + 32) * sector + 6 * sector + 2 * block_size_;
+                auto needed = content + std::max({uint64_t(65536), content / 20, free_bytes}) + (wanted_nodes + 32) * sector + 6 * sector + 2 * block_size_;
                 needed += needed / block_size_ / 8 + sector; // bitmap
                 const uint64_t megabyte = 1 << 20;
                 total = needed <= 1600 * sector ? 1600 * sector : needed <= 2880 * sector ? 2880 * sector : (needed + megabyte - 1) / megabyte * megabyte;
@@ -462,7 +462,7 @@ namespace
     };
 }
 
-std::vector<uint8_t> make_hfs_disk(const std::string &name, const hfs_item_t &root)
+std::vector<uint8_t> make_hfs_disk(const std::string &name, const hfs_item_t &root, uint64_t free_bytes)
 {
-    return disk_maker_t().make(name, root);
+    return disk_maker_t().make(name, root, free_bytes);
 }

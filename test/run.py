@@ -333,6 +333,10 @@ def test_extract(folder):
     name, found, _, _ = extracted("--path=Test HFS:Apps:Tool:Outer", "--disk-name=Été 1", f"--to={folder / 'path.dsk'}", path)
     check((name, list(found)), ("Été 1", ["Inner:Deep"]), "a folder by its path")
     check(len((folder / "alone.dsk").read_bytes()), 819200, "size of a small disk")
+    name, found, _, _ = extracted("--alone", "--creator=TOOL", "--free=5", f"--to={folder / 'free.dsk'}", path)
+    disk = (folder / "free.dsk").read_bytes()
+    block, free = struct.unpack(">I", disk[1024 + 20:1024 + 24])[0], struct.unpack(">H", disk[1024 + 34:1024 + 36])[0]
+    check((list(found), 5 << 20 <= block * free < 7 << 20), (["The Tool"], True), "free space")
 
 
 def test_extract_floppy(folder):

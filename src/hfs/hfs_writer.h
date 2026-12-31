@@ -22,5 +22,6 @@ struct hfs_item_t
  * Names that HFS can't have are changed, with a message.
  * @param name Name of the disk
  * @param root Its content. Its own name isn't used, but its window and dates are those of the disk
+ * @param free_bytes Leave at least this for the applications, that write their own files
  */
-std::vector<uint8_t> make_hfs_disk(const std::string &name, const hfs_item_t &root);
+std::vector<uint8_t> make_hfs_disk(const std::string &name, const hfs_item_t &root, uint64_t free_bytes = 0);

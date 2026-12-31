@@ -1020,6 +1020,7 @@ Options:
   --to=FILE        index: where to write it. If not given, retroscope.index in the folder
   --path=PATH      extract: the exact file or folder, as "apps --places" shows it: "Disk:Folder:Name"
   --disk-name=NAME extract: the name of the new disk. If not given, that of the folder
+  --free=MB        extract: leave at least this space on the new disk, for an application that needs it
   --alone          extract: only the file, without its folder
   --download       index: also read the disks that are only in the cloud, which downloads them
   --retry          index: read again the disks and archives that had something unreadable
@@ -1055,7 +1056,7 @@ int main(int argc, char *argv[])
         //  A mistyped option would otherwise do nothing, without a word
         for (const auto &[flag, value] : flags)
         {
-            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "path", "disk-name", "alone", "download", "retry", "remove-missing"};
+            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "path", "disk-name", "free", "alone", "download", "retry", "remove-missing"};
             if (!known.contains(flag))
             {
                 std::cerr << "Error: unknown option --" << flag << ". See retroscope --help\n";
@@ -1175,7 +1176,13 @@ int main(int argc, char *argv[])
             for (const auto &[where, why] : unread)
                 if (extractor->is_concerned_by(where))
                     not_read(where, why);
-            extractor->write(to, get_arg(flags, "disk-name", ""s));
+            int free_mb = get_arg(flags, "free", 0);
+            if (flags.contains("free") && (free_mb < 1 || free_mb > 1000))
+            {
+                std::cerr << "Error: --free is in MB, from 1 to 1000\n";
+                return 1;
+            }
+            extractor->write(to, get_arg(flags, "disk-name", ""s), free_mb);
             return 0;
         }
 
