@@ -36,13 +36,14 @@ std::string string_from_code(uint32_t code)
     // Replace non-printable characters with '.'
     for (int i = 0; i < 4; i++)
     {
-        if (chars[i] < 32 || chars[i] > 126)
+        auto c = static_cast<unsigned char>(chars[i]);
+        if (c < 32 || c == 127)
         {
             chars[i] = '.';
         }
     }
 
-    return std::string(chars);
+    return from_macroman(chars);
 }
 
 // Convert MacRoman encoded string to UTF-8

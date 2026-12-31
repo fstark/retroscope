@@ -1,15 +1,12 @@
 #include "retroscope.h"
-#include "data/datasource.h"
-#include "data/file_datasource.h"
-#include "partition.h"
 #include "file/file_set.h"
 #include "file/disk.h"
 #include "file/folder.h"
 #include "file/file.h"
+#include "file/file_info.h"
 #include "file/file_visitor.h"
-#include "data/apm_datasource.h"
-#include "data/dc42_datasource.h"
-#include "data/bin_datasource.h"
+#include "report.h"
+#include "scan.h"
 #include "rsrc/rsrc.h"
 #include "rsrc/rsrc_parser.h"
 #include "utils/md5.h"
@@ -26,6 +23,7 @@
 #include <vector>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <tuple>
 #include <unordered_set>
 #include <cassert>
@@ -293,6 +291,7 @@ private:
 class duplicate_detector_t : public file_visitor_t
 {
     std::map<std::string, std::vector<std::shared_ptr<File>>> file_groups_;
+    size_t empty_file_count_ = 0;
     bool use_content_comparison_;
 
 public:
@@ -300,6 +299,12 @@ public:
 
     void visit_file(std::shared_ptr<File> file) override
     {
+        //  Empty files are all alike. There can be hundreds, so they are only counted.
+        if (use_content_comparison_ && file->data_size() + file->rsrc_size() == 0)
+        {
+            empty_file_count_++;
+            return;
+        }
         auto key = get_file_key(file);
         file->retain_folder();
         file_groups_[key].push_back(file);
@@ -364,6 +369,8 @@ public:
             std::cout << std::format("Summary: {} duplicate groups with {} total files\n", 
                                    duplicate_group_count, total_duplicate_files);
         }
+        if (empty_file_count_ > 1)
+            std::cout << std::format("There are also {} empty files, all alike\n", empty_file_count_);
     }
 
 private:
@@ -500,6 +507,104 @@ public:
                 std::cout << std::format("    Error reading resource fork: {}", e.what()) << std::endl;
             }
         }
+    }
+};
+
+//  One line of JSON for each file, for other programs
+class json_printer_t : public file_visitor_t
+{
+public:
+    void visit_file(std::shared_ptr<File> file) override
+    {
+        std::cout << json_from_file(*file) << "\n";
+    }
+};
+
+//  Which applications there are, in which versions
+class application_lister_t : public file_visitor_t
+{
+    struct build_t
+    {
+        std::string name;
+        file_info_t info;
+        uint32_t created;
+        uint32_t size;
+        std::vector<std::string> places;
+    };
+
+    //  Creator, or name for an application without one -> content -> build
+    std::map<std::string, std::map<std::string, build_t>> applications_;
+    bool show_places_;
+
+    //  Some signatures are a whole address: keep the start, without cutting a character in two
+    static std::string shortened(const std::string &text)
+    {
+        const size_t longest = 60;
+        if (text.size() <= longest)
+            return text;
+        size_t end = longest;
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+            end--;
+        return text.substr(0, end) + "…";
+    }
+
+    static std::string group_of(const File &file)
+    {
+        const auto &creator = file.creator();
+        bool has_creator = creator != "????" && creator.find_first_not_of(" .") != std::string::npos;
+        return has_creator ? creator : file.name();
+    }
+
+public:
+    explicit application_lister_t(bool show_places) : show_places_(show_places) {}
+
+    void visit_file(std::shared_ptr<File> file) override
+    {
+        auto [it, is_new] = applications_[group_of(*file)].try_emplace(file->content_key());
+        auto &build = it->second;
+        if (is_new)
+            build = {file->name(), read_file_info(*file), file->created(), file->data_size() + file->rsrc_size(), {}};
+
+        std::string path;
+        for (const Folder *folder = file->parent(); folder; folder = folder->parent())
+            path = folder->name() + ":" + path;
+        build.places.push_back(string_from_disk(file->disk()) + " > " + path + file->name());
+    }
+
+    void print() const
+    {
+        size_t build_count = 0;
+        for (const auto &[group, builds] : applications_)
+        {
+            std::vector<const build_t *> sorted;
+            for (const auto &[key, build] : builds)
+                sorted.push_back(&build);
+            std::sort(sorted.begin(), sorted.end(), [](auto *a, auto *b)
+                      { return std::tie(a->created, a->name) < std::tie(b->created, b->name); });
+
+            std::cout << group << "\n";
+            for (auto *build : sorted)
+            {
+                const auto &info = build->info;
+                std::string line = std::format("    {} | {} | {} | {} KB", build->name,
+                                               info.best_version().empty() ? "no version" : shortened(info.best_version()),
+                                               build->created ? string_from_mac_date(build->created) : "no date", (build->size + 1023) / 1024);
+                if (info.minimum_kb)
+                    line += std::format(" | needs {} KB", info.minimum_kb);
+                if (info.has_powerpc_code())
+                    line += info.has_68k_code() ? " | 68K and PowerPC" : " | PowerPC only";
+                if (build->places.size() > 1)
+                    line += std::format(" | {} copies", build->places.size());
+                if (!info.error.empty())
+                    line += " | " + info.error;
+                std::cout << line << "\n";
+                if (show_places_)
+                    for (const auto &place : build->places)
+                        std::cout << "        " << place << "\n";
+            }
+            build_count += builds.size();
+        }
+        std::cout << std::format("{} different applications, from {} creators\n", build_count, applications_.size());
     }
 };
 
@@ -732,140 +837,6 @@ std::string get_arg<std::string>(const std::map<std::string, std::string> &flags
     return it->second;
 }
 
-bool replace_source(const std::shared_ptr<datasource_t> source, std::vector<std::shared_ptr<datasource_t>> &result)
-{
-    // Try BIN unwrapping (CD-ROM format)
-    auto bin_source = make_bin_datasource(source);
-    if (bin_source != source)
-    {
-        result.push_back(bin_source);
-        return true;
-    }
-
-    // Try DC42 unwrapping
-    auto dc42_source = make_dc42_datasource(source);
-    if (dc42_source != source)
-    {
-        result.push_back(dc42_source);
-        return true;
-    }
-
-    // Try APM expansion
-    auto apm_partitions = make_apm_datasource(source);
-    if (!apm_partitions.empty())
-    {
-        rs_log("Found Apple Partition Map with {} partitions", apm_partitions.size());
-        for (auto &partition : apm_partitions)
-        {
-            result.push_back(partition);
-        }
-        return true;
-    }
-
-    result.push_back(source);
-
-    return false;
-}
-
-std::vector<std::shared_ptr<datasource_t>> expand_source(const std::shared_ptr<datasource_t> file_source)
-{
-    ENTRY("{}", file_source->description());
-
-    std::vector<std::shared_ptr<datasource_t>> sources = {file_source};
-
-    bool changed;
-
-    // Process all sources, expanding them if they contain sub-partitions
-    do
-    {
-        changed = false;
-        std::vector<std::shared_ptr<datasource_t>> results;
-        for (auto &source : sources)
-        {
-            changed |= replace_source(source, results);
-        }
-        if (changed)
-        {
-            sources = results;
-        }
-    } while (changed);
-
-    rs_log("Expanded to {} data sources", sources.size());
-
-    return sources;
-}
-
-void process_disk_image(const std::filesystem::path &filepath, file_visitor_t &visitor, std::vector<std::shared_ptr<Folder>> * = nullptr)
-{
-    ENTRY("{}", filepath.string());
-
-    // Create initial data source
-    auto file_source = std::make_shared<file_datasource_t>(filepath);
-    rs_log("Analyzing disk image: {} ({})", filepath.c_str(), file_source->size());
-
-    auto sources = expand_source(file_source);
-
-    for (auto &source : sources)
-    {
-        auto partition = partition_t::create(source);
-        if (partition)
-        {
-            try
-            {
-                auto root = partition->get_root_folder();
-                visit_folder(root, visitor);
-            }
-            catch (const std::exception &error)
-            {
-                std::cerr << "\033[31mError parsing partition\033[0m : " << filepath << " (" << file_source->size() << " bytes) ";
-                std::cerr << ": " << error.what() << "\n";
-            }
-        }
-        else
-        {
-            rs_log("Unknown partition type for {}", source->description());
-        }
-    }
-}
-
-void process_single_path(const std::filesystem::path &path, file_visitor_t &visitor)
-{
-    ENTRY("{}", path.c_str());
-    if (std::filesystem::is_directory(path))
-    {
-        try
-        {
-            for (const auto &entry : std::filesystem::recursive_directory_iterator(path))
-            {
-                if (std::filesystem::is_regular_file(entry.path()))
-                    process_disk_image(entry.path(), visitor);
-            }
-        }
-        catch (const std::filesystem::filesystem_error &e)
-        {
-            std::cerr << "Error accessing directory " << path << ": " << e.what() << "\n";
-        }
-    }
-    else if (std::filesystem::is_regular_file(path))
-    {
-        process_disk_image(path, visitor);
-    }
-    else
-    {
-        std::cerr << "Error: " << path << " is not a regular file or directory\n";
-        throw std::runtime_error("Invalid path type");
-    }
-}
-
-void process_paths(const std::vector<std::filesystem::path> &paths, file_visitor_t &visitor)
-{
-    ENTRY("{}", paths.size());
-    for (const auto &path : paths)
-    {
-        process_single_path(path, visitor);
-    }
-}
-
 /*
     All arguments in the for --xxx=yyy or --xxx form are returned in the map 1st argument
     For the rest:
@@ -928,25 +899,41 @@ using namespace std::string_literals;
     retroscope list <file_or_directories> [--type=XXXX] [--creator=XXXX] [--name=substring] [--group]
 */
 
+static const char *usage = R"(Usage: retroscope COMMAND [options] DISK_OR_FOLDER...
+
+Finds the files on old Macintosh disks: HFS and MFS disk images, hard disks, CD-ROMs, DiskCopy images.
+Disk images and archives (StuffIt, Compact Pro...) inside a disk are opened too. Archives need the
+unar program. A folder is searched with its subfolders. Nothing is ever written to a disk.
+
+Commands:
+  apps    The applications, with their versions, dates, sizes and memory
+  list    Every file, with its resources
+  diff    The files of the last disk that aren't on the others
+  dups    The files that are there more than once
+  icon    The icons, each one once
+
+Choose files, with any command:
+  --type=XXXX      Only this type. --type=XXXX/YYYY for a type and a creator
+  --creator=XXXX   Only this creator
+  --name=TEXT      Only names with this text in them
+
+Options:
+  --places         apps: show where each application is
+  --group          list: put files with the same name, type and creator together
+  --json           list: one line of JSON for each file, with its version, dates and MD5
+  --content        diff, dups, list --group: compare the content, not only names and sizes
+  --verbose        List everything that couldn't be read, not only a few examples
+  --help           Show this text
+
+Example:
+  retroscope apps --places --name=paint ~/Disks
+)";
+
 int main(int argc, char *argv[])
 {
     if (argc < 2)
     {
-        std::cerr << "Usage: " << argv[0] << " {list|diff|icon|dups} <disk_image_file_or_directory> [additional_paths...]\n";
-        std::cerr << "Analyzes vintage Macintosh HFS disk images and list content.\n";
-        std::cerr << "Commands:\n";
-        std::cerr << "  list - List files in the disk images\n";
-        std::cerr << "  diff - Show files that differ between disk images\n";
-        std::cerr << "  icon - Extract and deduplicate ICON resources using MD5 hashes\n";
-        std::cerr << "  dups - Find and show duplicate files across disk images\n";
-        std::cerr << "If a directory is provided, recursively processes all files in it.\n";
-        std::cerr << "Multiple paths can be specified to process them all.\n";
-        std::cerr << "Options:\n";
-        std::cerr << "  --type=XXXX    Filter by file type\n";
-        std::cerr << "  --creator=XXXX Filter by file creator\n";
-        std::cerr << "  --name=substr  Filter by filename substring\n";
-        std::cerr << "  --group        Group files by type/creator (list command only)\n";
-        std::cerr << "  --content      Use MD5 content comparison (diff and dups commands)\n";
+        std::cerr << usage;
         return 1;
     }
 
@@ -955,9 +942,26 @@ int main(int argc, char *argv[])
         // Parse command line arguments
         auto [command, flags, paths] = parse_arguments(argc, argv);
 
-        if (command != "list" && command != "diff" && command != "icon" && command != "dups")
+        if (flags.contains("help") || command == "help")
         {
-            std::cerr << "Error: First argument must be 'list', 'diff', 'icon', or 'dups'\n";
+            std::cout << usage;
+            return 0;
+        }
+
+        //  A mistyped option would otherwise do nothing, without a word
+        for (const auto &[flag, value] : flags)
+        {
+            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose"};
+            if (!known.contains(flag))
+            {
+                std::cerr << "Error: unknown option --" << flag << ". See retroscope --help\n";
+                return 1;
+            }
+        }
+
+        if (command != "list" && command != "apps" && command != "diff" && command != "icon" && command != "dups")
+        {
+            std::cerr << "Error: First argument must be 'list', 'apps', 'diff', 'icon' or 'dups'\n";
             return 1;
         }
 
@@ -996,11 +1000,40 @@ int main(int argc, char *argv[])
             filters.push_back(std::make_shared<creator_filter_t>(gCreator));
         }
 
+        //  Whatever the command, say at the end what couldn't be read
+        struct report_at_end_t
+        {
+            bool verbose;
+            ~report_at_end_t()
+            {
+                std::cout.flush();
+                print_not_read(verbose);
+            }
+        } report_at_end{get_arg(flags, "verbose", false)};
+
+        if (command == "apps")
+        {
+            if (gType.empty())
+                filters.push_back(std::make_shared<type_filter_t>("APPL"));
+            auto lister = std::make_shared<application_lister_t>(get_arg(flags, "places", false));
+            filter_visitor_t visitor{filters, lister};
+            scan_paths(paths, visitor);
+            lister->print();
+            return 0;
+        }
+
+        if (command == "list" && get_arg(flags, "json", false))
+        {
+            filter_visitor_t visitor{filters, std::make_shared<json_printer_t>()};
+            scan_paths(paths, visitor);
+            return 0;
+        }
+
         if (command == "icon")
         {
             auto icon_extractor = std::make_shared<icon_extractor_t>();
             filter_visitor_t visitor{filters, icon_extractor};
-            process_paths(paths, visitor);
+            scan_paths(paths, visitor);
             icon_extractor->dump_icons();
             return 0;
         }
@@ -1009,7 +1042,7 @@ int main(int argc, char *argv[])
         {
             auto duplicate_detector = std::make_shared<duplicate_detector_t>(gContent);
             filter_visitor_t visitor{filters, duplicate_detector};
-            process_paths(paths, visitor);
+            scan_paths(paths, visitor);
             duplicate_detector->dump_duplicates();
             return 0;
         }
@@ -1018,7 +1051,7 @@ int main(int argc, char *argv[])
         {
             auto printer = std::make_shared<file_printer_t>();
             filter_visitor_t visitor{filters, printer};
-            process_paths(paths, visitor);
+            scan_paths(paths, visitor);
             return 0;
         }
 
@@ -1028,21 +1061,21 @@ int main(int argc, char *argv[])
 
         if (command == "list")
         {
-            process_paths(paths, visitor);
+            scan_paths(paths, visitor);
         }
         else
         {
             //  We pick out the last path
-            if (paths.size() < 1)
+            if (paths.size() < 2)
             {
                 std::cerr << "Error: 'diff' command requires at least two paths\n";
                 return 1;
             }
             auto last_path = paths.back();
             paths.pop_back();
-            process_paths(paths, visitor);
+            scan_paths(paths, visitor);
             accumulator->switch_exclusion();
-            process_paths({last_path}, visitor);
+            scan_paths({last_path}, visitor);
         }
 
         if (!gGroup)
@@ -1062,7 +1095,7 @@ int main(int argc, char *argv[])
         }
 
         //  We process the grouping command
-        FileSet file_set;
+        FileSet file_set(gContent);
         for (auto &file : accumulator->get_found_files())
         {
             file_set.add_file(file);

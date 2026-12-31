@@ -96,11 +96,10 @@ public:
 	hfs_partition_t &partition() { return partition_; }
 
 	/**
-	 * Convert a file-relative block number to absolute disk block.
-	 * @param block File-relative block number
-	 * @return Absolute block number on disk
+	 * Put extents before the ones already there.
+	 * @param extents The first extents of the file
 	 */
-	uint16_t to_absolute_block(uint16_t block) const;
+	void prepend_extents(const std::vector<extent_t> &extents);
 
 	/**
 	 * Convert a byte offset to allocation space offset.
@@ -195,6 +194,12 @@ class hfs_partition_t : public partition_t, public std::enable_shared_from_this<
 	 * Must be called after the object is managed by a shared_ptr.
 	 */
 	void build_root_folder();
+
+	/**
+	 * Make a fork from its extents in the catalog and in the extents file.
+	 * @return The fork, or nullptr if it is empty
+	 */
+	std::unique_ptr<fork_t> make_fork(uint32_t fileID, uint8_t forkType, uint32_t size, const HFSExtentRecord *first_extents);
 
 	std::shared_ptr<Folder> root_folder;
 	std::map<uint32_t, std::shared_ptr<Folder>> folders;

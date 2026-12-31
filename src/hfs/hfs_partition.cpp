@@ -109,6 +109,8 @@ class btree_leaf_node_t : public type_node_t<BTNodeDescriptor>
 public:
 	btree_leaf_node_t(block_t &block) : type_node_t<BTNodeDescriptor>(block) {}
 
+	bool is_leaf() const { return content->kind == ndLeafNode; }
+
 	uint16_t num_records() const { return be16(content->numRecords); }
 
 	uint32_t f_link() const { return be32(content->fLink); }
@@ -116,10 +118,12 @@ public:
 	std::pair<void *, uint16_t> get_record(uint16_t record_index) const
 	{
 		uint16_t num = num_records();
+		if (sizeof(BTNodeDescriptor) + 2u * (num + 1) > block_.size())
+			throw std::runtime_error("The directory is damaged: too many records in a node");
 
 		// Calculate offset table position (at end of node)
 		uint16_t *offset_table = reinterpret_cast<uint16_t *>(
-			reinterpret_cast<uint8_t *>(content) + 512 - 2 * (num + 1));
+			reinterpret_cast<uint8_t *>(content) + block_.size() - 2 * (num + 1));
 
 #ifdef VERBOSE
 		// Debug: Print addresses
@@ -131,12 +135,16 @@ public:
 #endif
 
 		// Get record start and end offsets
-		uint16_t record_start = be16(offset_table[record_index + 1]);
-		uint16_t record_end = be16(offset_table[record_index]);
+		// The table is written backwards: its last entry is the offset of the first record
+		uint16_t record_start = be16(offset_table[num - record_index]);
+		uint16_t record_end = be16(offset_table[num - record_index - 1]);
 
 #ifdef VERBOSE
 		std::cout << std::format("Record start = {} end = {}\n", record_start, record_end);
 #endif
+
+		if (record_start < sizeof(BTNodeDescriptor) || record_end < record_start || record_end > block_.size())
+			throw std::runtime_error("The directory is damaged: a record is outside its node");
 
 		uint8_t *record_ptr = reinterpret_cast<uint8_t *>(content) + record_start;
 		uint16_t record_size = record_end - record_start;
@@ -246,10 +254,12 @@ public:
 	std::string type() const { return string_from_code(be32(file_->userInfo.fdType)); }
 	std::string creator() const { return string_from_code(be32(file_->userInfo.fdCreator)); }
 	uint32_t fileID() const { return be32(file_->fileID); }
-	int32_t dataLogicalSize() const { return be32(file_->dataLogicalSize); }
+	uint32_t dataLogicalSize() const { return be32(file_->dataLogicalSize); }
 	int32_t dataPhysicalSize() const { return be32(file_->dataPhysicalSize); }
-	int32_t rsrcLogicalSize() const { return be32(file_->rsrcLogicalSize); }
+	uint32_t rsrcLogicalSize() const { return be32(file_->rsrcLogicalSize); }
 	int32_t rsrcPhysicalSize() const { return be32(file_->rsrcPhysicalSize); }
+	uint32_t created() const { return be32(file_->createDate); }
+	uint32_t modified() const { return be32(file_->modifyDate); }
 	
 	// Access to extent records
 	const HFSExtentRecord* dataExtents() const { return file_->dataExtents; }
@@ -262,6 +272,7 @@ class btree_file_t
 
 	uint32_t first_leaf_node_; //	first leaf node position relative to file
 	uint16_t node_size_;	   //	node size in bytes
+	uint32_t node_count_;	   //	number of nodes, to notice a loop in a damaged file
 
 public:
 	btree_file_t(hfs_file_t &file);
@@ -275,9 +286,12 @@ public:
 	void iterate_leaves(F &&callback)
 	{
 		auto block_index = first_leaf_node_;
+		uint32_t nodes_read = 0;
 
 		while (block_index)
 		{
+			if (++nodes_read > node_count_)
+				throw std::runtime_error("The directory is damaged: its nodes form a loop");
 			uint32_t file_offset = block_index * node_size_;
 			uint64_t allocation_offset = file_.allocation_offset(file_offset);
 #ifdef VERBOSE
@@ -295,6 +309,8 @@ public:
 #endif
 			block_t block = file_.partition().read_allocation(allocation_offset, node_size_);
 			btree_leaf_node_t leaf(block);
+			if (!leaf.is_leaf())
+				throw std::runtime_error("The directory is damaged: a node is not a leaf");
 			callback(leaf);
 			block_index = leaf.f_link();
 		}
@@ -327,7 +343,8 @@ public:
 	{
 		iterate_records([&](const void *ptr, uint16_t size)
 						{
-			assert( size == sizeof(HFSExtentsRecord));
+			if (size < sizeof(HFSExtentsRecord))
+				throw std::runtime_error("The extents file is damaged: a record is too short");
 			const HFSExtentsRecord *record = reinterpret_cast<const HFSExtentsRecord*>(ptr);
 			callback( extents_record_t{record} ); });
 	}
@@ -489,19 +506,9 @@ void hfs_file_t::add_extent(uint16_t start_block, const hfs_file_t::extent_t &ex
     extents_.push_back(extent);
 }
 
-uint16_t hfs_file_t::to_absolute_block(uint16_t block) const
+void hfs_file_t::prepend_extents(const std::vector<extent_t> &extents)
 {
-    uint16_t absolute_block = 0;
-    for (const auto &extent : extents_)
-    {
-        if (block < extent.count)
-        {
-            return absolute_block + extent.start + block;
-        }
-        block -= extent.count;
-        absolute_block += extent.count;
-    }
-    throw std::out_of_range("Block out of range");
+    extents_.insert(extents_.begin(), extents.begin(), extents.end());
 }
 
 uint64_t hfs_file_t::allocation_offset(uint32_t offset) const
@@ -665,6 +672,26 @@ void hfs_partition_t::initialize_partition()
     }
 }
 
+//  The catalog has the first three extents of a fork, the extents file has the following ones.
+//  build_root_folder() has already put those in files_, so the catalog's go in front.
+std::unique_ptr<fork_t> hfs_partition_t::make_fork(uint32_t fileID, uint8_t forkType, uint32_t size, const HFSExtentRecord *first_extents)
+{
+    if (size == 0)
+        return nullptr;
+
+    auto it = files_.try_emplace(std::make_pair(fileID, forkType), *this).first;
+    std::vector<hfs_file_t::extent_t> extents;
+    for (int i = 0; i < 3; i++)
+    {
+        hfs_file_t::extent_t extent{be16(first_extents[i].startBlock), be16(first_extents[i].blockCount)};
+        if (extent.count > 0)
+            extents.push_back(extent);
+    }
+    it->second.prepend_extents(extents);
+    it->second.set_logical_size(size);
+    return std::make_unique<hfs_fork_t>(&it->second, size, shared_from_this());
+}
+
 void hfs_partition_t::build_root_folder()
 {
     // Read MDB again to get volume name for Disk object
@@ -785,82 +812,9 @@ void hfs_partition_t::build_root_folder()
             std::unique_ptr<fork_t> data_fork;
             std::unique_ptr<fork_t> rsrc_fork;
             
-            if (file_record->dataLogicalSize() > 0) {
-                // Create key for data fork
-                auto data_key = std::make_pair(fileID, static_cast<uint8_t>(0x00));
-                
-                // Get or create hfs_file_t for data fork
-                auto it = files_.find(data_key);
-                if (it == files_.end()) {
-                    // Create new hfs_file_t with logical size
-                    it = files_.emplace(data_key, hfs_file_t(*this, file_record->dataLogicalSize())).first;
-                    
-                    // Add catalog extents
-                    for (int i = 0; i < 3; i++) {
-                        uint16_t start = be16(file_record->dataExtents()[i].startBlock);
-                        uint16_t count = be16(file_record->dataExtents()[i].blockCount);
-                        if (count > 0) {
-                            it->second.add_extent({start, count});
-                        }
-                    }
-                } else {
-                    // Set logical size if not already set
-                    it->second.set_logical_size(file_record->dataLogicalSize());
-                    
-                    // Add catalog extents (these are the primary extents, extents overflow has additional ones)
-                    for (int i = 0; i < 3; i++) {
-                        uint16_t start = be16(file_record->dataExtents()[i].startBlock);
-                        uint16_t count = be16(file_record->dataExtents()[i].blockCount);
-                        if (count > 0) {
-                            it->second.add_extent({start, count});
-                        }
-                    }
-                }
-                
-                // Create adapter using the complete extents
-                data_fork = std::make_unique<hfs_fork_t>(&it->second, 
-                                                         file_record->dataLogicalSize(),
-                                                         shared_from_this());
-            }
-            
-            if (file_record->rsrcLogicalSize() > 0) {
-                // Create key for resource fork
-                auto rsrc_key = std::make_pair(fileID, static_cast<uint8_t>(0xFF));
-                
-                // Get or create hfs_file_t for resource fork
-                auto it = files_.find(rsrc_key);
-                if (it == files_.end()) {
-                    // Create new hfs_file_t with logical size
-                    it = files_.emplace(rsrc_key, hfs_file_t(*this, file_record->rsrcLogicalSize())).first;
-                    
-                    // Add catalog extents
-                    for (int i = 0; i < 3; i++) {
-                        uint16_t start = be16(file_record->rsrcExtents()[i].startBlock);
-                        uint16_t count = be16(file_record->rsrcExtents()[i].blockCount);
-                        if (count > 0) {
-                            it->second.add_extent({start, count});
-                        }
-                    }
-                } else {
-                    // Set logical size if not already set
-                    it->second.set_logical_size(file_record->rsrcLogicalSize());
-                    
-                    // Add catalog extents (these are the primary extents, extents overflow has additional ones)
-                    for (int i = 0; i < 3; i++) {
-                        uint16_t start = be16(file_record->rsrcExtents()[i].startBlock);
-                        uint16_t count = be16(file_record->rsrcExtents()[i].blockCount);
-                        if (count > 0) {
-                            it->second.add_extent({start, count});
-                        }
-                    }
-                }
-                
-                // Create adapter using the complete extents
-                rsrc_fork = std::make_unique<hfs_fork_t>(&it->second, 
-                                                         file_record->rsrcLogicalSize(),
-                                                         shared_from_this());
-            }
-            
+            data_fork = make_fork(fileID, 0x00, file_record->dataLogicalSize(), file_record->dataExtents());
+            rsrc_fork = make_fork(fileID, 0xFF, file_record->rsrcLogicalSize(), file_record->rsrcExtents());
+
             std::shared_ptr<File> file = std::make_shared<File>(
                 disk,
                 from_macroman(catalog_record->name()),
@@ -868,6 +822,7 @@ void hfs_partition_t::build_root_folder()
                 file_record->creator(),
                 std::move(data_fork),
                 std::move(rsrc_fork));
+            file->set_dates(file_record->created(), file_record->modified());
 
                 // Find parent folder and add file to it
             auto parent_it = folders.find(parent_id);
@@ -979,6 +934,9 @@ btree_file_t::btree_file_t(hfs_file_t &file) : file_(file)
 
     first_leaf_node_ = header2.first_leaf_node();
     node_size_ = header2.node_size();
+    node_count_ = header2.node_count();
+    if (node_size_ < 512)
+        throw std::runtime_error("The directory is damaged: wrong node size");
 
 #ifdef VERBOSE
     std::cout << std::format("First leaf node: {}\n", header2.first_leaf_node());

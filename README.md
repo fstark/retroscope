@@ -14,47 +14,50 @@ Retroscope has been created to become a tool that pull all the info from directo
 
 ## Features
 
-- Detects Apple Partition Map (APM) formatted disk images
-- Processes individual HFS partitions within partitioned disks
+- Reads HFS and MFS disks: raw images, hard disks with a partition map, CD-ROMs, and DiskCopy images
+- Opens the disk images and archives that it finds on a disk, and those inside them
+- Knows the version of an application, its date, the memory that it needs, and whether it's for PowerPC
+- Compares files by content: resources stored in another order are still the same application
+- Only reads. Archives are unpacked in a temporary folder, deleted right after
+- **Leaves nothing out silently:** what it can't read is listed at the end, on the error output
 
-## TODO
+Archives (StuffIt, Compact Pro, BinHex, Zip...) need the [unar](https://theunarchiver.com/command-line)
+program: `brew install unar`. Without it, they are listed as not read.
 
-* Folder path printed incorrectly, missing file component
-* Add a diff mode
+Not read yet, but reported: HFS Plus disks, images compressed with KenCode, the formats of most installers.
 
 ## How to use?
 
-For now, it is a simple command line that lists the content of a set of files or directories
-
 ```
-$ make
-$ ./retroscope sample.dsk
-Analyzing disk image: sample.dsk (819200 bytes)
-Checking for raw HFS partition...
-Found raw HFS partition
-Partition start: 0, size: 819200
-=== HFS Master Directory Block ===
-Volume Name = After Dark� Disk
-
-=== FOLDER HIERARCHY ===
-Folder: /
-  Folder: After Dark� Disk
-    File: After Dark (cdev/ADrk) DATA: 0 bytes RSRC: 78740 bytes
-    File: Desktop (FNDR/ERIK) DATA: 0 bytes RSRC: 12083 bytes
-    Folder: After Dark Files
-      File: Berkeley Systems Logo (PICT/DAD2) DATA: 4700 bytes RSRC: 0 bytes
-      File: Apple Logo (PICT/DAD2) DATA: 12266 bytes RSRC: 0 bytes
-      File: After Dark Image (PICT/DAD2) DATA: 159406 bytes RSRC: 0 bytes
-      File: Doodles (ADgm/ADrk) DATA: 0 bytes RSRC: 5003 bytes
-      File: Clock (ADgm/ADrk) DATA: 0 bytes RSRC: 4149 bytes
-      File: Can of Worms (ADgm/ADrk) DATA: 0 bytes RSRC: 5142 bytes
-      File: Bouncing Ball (ADgm/ADrk) DATA: 0 bytes RSRC: 3963 bytes
+$ cd src && make
+$ ./retroscope apps MyDisks/
+...
+MPNT
+    MacPaint 1.0 | MacPaint Version 1.0 | 1984-01-24 | 59 KB | 2 copies
+    MacPaint 1.5 | MacPaint Version 1.5 | 1985-04-05 | 59 KB | 2 copies
+    MacPaint 2.0 | MacPaint® Version 2.0. Copyright © 1985-1987 CLARIS Corporat… | 1987-12-17 | 146 KB | needs 384 KB | 2 copies
 ...
 ```
 
-Even in this crude form, it is somewhat useful (ie: ```./retroscope --terse MyDiskCollection | grep APPL/``` will give you all the apps in your collection.
+A line is one build of an application: copies with the same content are counted, not repeated.
+
+| Command | |
+|---|---|
+| `apps` | The applications by creator, with their versions. `--places` shows where they are |
+| `list` | Every file, with its resources. `--group` puts files of the same name together |
+| `list --json` | One line of JSON for each file, with all that is known about it, for other programs |
+| `diff` | The files of the last disk that aren't on the others |
+| `dups` | The files that are there more than once |
+| `icon` | The icons |
+
+They all take several disks or folders, and `--type=APPL`, `--creator=MPNT` and `--name=paint` to choose files.
+`--content` compares what is in the files, not only names and sizes. `--verbose` lists everything
+that couldn't be read, not only a few examples.
 
 ## Testing
+
+`make test` in `src` makes small disks with each difficulty (files in many pieces, images inside images,
+damaged disks...) and checks every byte that comes out. It needs Python 3.
 
 sample.dsk contains a sample hfs filesystem.
 sample400K.dsk contains a sample mfs filesystem.
