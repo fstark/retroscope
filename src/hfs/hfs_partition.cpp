@@ -1,5 +1,6 @@
 #include "hfs_partition.h"
 #include <map>
+#include <cstring>
 #include <algorithm>
 
 template <class T>
@@ -240,6 +241,15 @@ public:
 
 	uint32_t folder_id() const { return be32(folder_->folderID); }
 	uint16_t item_count() const { return be16(folder_->valence); }
+	uint32_t created() const { return be32(folder_->createDate); }
+	uint32_t modified() const { return be32(folder_->modifyDate); }
+	finder_details_t finder_details() const
+	{
+		finder_details_t details;
+		std::memcpy(details.info.data(), &folder_->userInfo, 16);
+		std::memcpy(details.info.data() + 16, &folder_->finderInfo, 16);
+		return details;
+	}
 };
 
 class catalog_record_file_t
@@ -260,6 +270,14 @@ public:
 	int32_t rsrcPhysicalSize() const { return be32(file_->rsrcPhysicalSize); }
 	uint32_t created() const { return be32(file_->createDate); }
 	uint32_t modified() const { return be32(file_->modifyDate); }
+	finder_details_t finder_details() const
+	{
+		finder_details_t details;
+		std::memcpy(details.info.data(), &file_->userInfo, 16);
+		std::memcpy(details.info.data() + 16, &file_->finderInfo, 16);
+		details.is_locked = file_->flags & 1;
+		return details;
+	}
 	
 	// Access to extent records
 	const HFSExtentRecord* dataExtents() const { return file_->dataExtents; }
@@ -697,7 +715,7 @@ void hfs_partition_t::build_root_folder()
     // Read MDB again to get volume name for Disk object
     block_t mdb_block = read(2);
     master_directory_block_t mdb = as_master_directory_block(mdb_block);
-    auto disk = std::make_shared<Disk>(from_macroman(mdb.getVolumeName()), datasource_->description());
+    auto disk = std::make_shared<Disk>(from_macroman(mdb.getVolumeName()), datasource_->description(), datasource_);
 
     //  However, the MDB only gives us the first 3 extents for each file
     //  It is always enough for extends [citation needed]
@@ -777,6 +795,7 @@ void hfs_partition_t::build_root_folder()
             auto folder = std::make_shared<Folder>(from_macroman(catalog_record->name()));
             auto folder_id = folder_record->folder_id();
             folders[folder_id] = folder;
+            folder->set_details(folder_record->created(), folder_record->modified(), folder_record->finder_details());
             
             // Record the hierarchy relationship
             hierarchy.push_back({parent_id, folder_id});
@@ -823,6 +842,7 @@ void hfs_partition_t::build_root_folder()
                 std::move(data_fork),
                 std::move(rsrc_fork));
             file->set_dates(file_record->created(), file_record->modified());
+            file->set_finder_details(file_record->finder_details());
 
                 // Find parent folder and add file to it
             auto parent_it = folders.find(parent_id);

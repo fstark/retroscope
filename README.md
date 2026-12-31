@@ -51,6 +51,7 @@ A line is one build of an application: copies with the same content are counted,
 | `icon` | The icons |
 | `index` | Writes all that is known about a folder of disks in one file |
 | `check` | Says if the applications in a new download are already in an index |
+| `extract` | Makes a small disk with one application and its folder |
 
 They all take several disks or folders, and `--type=APPL`, `--creator=MPNT` and `--name=paint` to choose files.
 `--content` compares what is in the files, not only names and sizes. `--verbose` lists everything
@@ -65,7 +66,7 @@ $ ./retroscope check retroscope.index ~/Downloads/MacPaint.sit
 MacPaint | 1.3 | new version. There: [MacPaint Version 1.0] [MacPaint Version 1.5]
 ```
 
-An index can be used in place of the disks with any command but `icon`. It has the names, versions, dates
+An index can be used in place of the disks with any command but `icon` and `extract`. It has the names, versions, dates
 and checksums, but not the files themselves. `list` then counts the resources of each type, without their
 numbers and sizes.
 
@@ -73,6 +74,24 @@ Run `index` again after adding disks: only the new and changed ones are read. A 
 any more stays in the index, until `--remove-missing`. On macOS, a file that Dropbox or iCloud keeps only
 online isn't read, and is reported: `--download` reads it, which downloads it. `--retry` reads again what had
 something unreadable, for example after an update of retroscope.
+
+### One application out of a large disk
+
+```
+$ ./retroscope extract --name=shufflepuck --to=Shufflepuck.dsk Games.hda
+Error: this is in more than one place. Choose one with --path:
+    Games:S:Shufflepuck Café 1.0 in Games.hda
+    ...
+$ ./retroscope extract --path="Games:S:Shufflepuck Café 1.0" --to=Shufflepuck.dsk Games.hda
+```
+
+The folder of the application becomes an HFS disk, with the same dates, icon positions and window. It is
+800K or 1440K if that is enough. A Mac can open it, and copy the application from it.
+
+- An application that isn't in a folder, but at the top of a floppy, gives a copy of this whole floppy.
+- `--alone` takes the application without the other files.
+- `--path` can also be a larger folder than the application's, or the whole disk.
+- The comments that "Get Info" shows aren't copied.
 
 ## Testing
 

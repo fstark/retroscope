@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 import make_disks as make
+from check_hfs import check_hfs
 
 HERE = Path(__file__).resolve().parent
 random.seed(1)
@@ -295,6 +296,74 @@ def test_check(folder):
     for text in ("Same | 1.0 | already there, identical, in a", "Other | 1.0 | this version is there, but the file is different", "Newer | 2.0 | new version. There: [1.0]",
                  "Unknown | 3.0 | new application", "Other files: 1 new, 1 already there", "    Panel | 4.0 | cdev"):
         check(text in out, True, f"{text!r} in {out!r}")
+
+
+def extracted(*arguments):
+    """Extracts, and checks the new disk: returns its name, files, folders, and what was said"""
+    out, errors = run("extract", *arguments)
+    path = next(a[5:] for a in arguments if str(a).startswith("--to="))
+    problems, name, files, folders = check_hfs(Path(path).read_bytes())
+    check(problems, [], "structure of the disk")
+    return name.decode("mac_roman"), {k.decode("mac_roman"): v for k, v in files.items()}, folders, out + errors
+
+
+def test_extract(folder):
+    """A folder with enough in it for a deep directory, and numbers over 255"""
+    names = [f"f{i}" for i in range(250)] + ["Été", "ete", "Zoo", "A n", "ñ", "¿Qué?", "_", "[1]"]
+    files = [("Apps:Tool:" + n, b"TEXT", b"ttxt", content(i * 7 % 900), b"") for i, n in enumerate(names)]
+    tool = make.resource_fork([(b"CODE", 0, content(3000))])
+    files += [("Apps:Tool:The Tool", b"APPL", b"TOOL", b"", tool), ("Apps:Tool:Outer:Inner:Deep", b"DATA", b"TOOL", content(70000), content(5)),
+              ("Apps:Other", b"APPL", b"OTHR", b"", tool), ("Note", b"TEXT", b"ttxt", b"x", b"")]
+    disk = make.hfs(files, blocks=3000, catalog_size=160)
+    #  Flags: has icons, was seen, is on the desktop, has a color. Then a position, and a folder number
+    old, new = b"APPLTOOL" + bytes(8), b"APPLTOOL" + bytes([0x21, 0x03, 0, 40, 0, 50, 0, 9])
+    check(disk.count(old), 1, "record of the tool")
+    path = folder / "disk"
+    path.write_bytes(disk.replace(old, new))
+    name, found, folders, said = extracted("--name=the tool", f"--to={folder / 'new.dsk'}", path)
+    check(name, "Tool", "name of the disk")
+    wanted = {f[0].removeprefix("Apps:Tool:"): f[3:] for f in files if f[0].startswith("Apps:Tool:")}
+    check({k: v[3:] for k, v in found.items()}, wanted, "content of the disk")
+    check(sorted(folders), [b"", b"Outer:", b"Outer:Inner:"], "folders")
+    check(found["The Tool"][0], b"APPLTOOL" + bytes([0x20, 0x02, 0, 40, 0, 50]) + bytes(18), "what the Finder keeps")
+    check(found["The Tool"][1], struct.pack(">II", make.DATE, make.DATE), "dates")
+    check(f"{len(wanted)} files" in said, True, said)
+    name, found, _, _ = extracted("--alone", "--creator=TOOL", f"--to={folder / 'alone.dsk'}", path)
+    check((name, list(found)), ("The Tool", ["The Tool"]), "only the application")
+    name, found, _, _ = extracted("--path=Test HFS:Apps:Tool:Outer", f"--to={folder / 'path.dsk'}", path)
+    check((name, list(found)), ("Outer", ["Inner:Deep"]), "a folder by its path")
+    check(len((folder / "alone.dsk").read_bytes()), 819200, "size of a small disk")
+
+
+def test_extract_floppy(folder):
+    """The floppy that an application is on, inside a larger disk, is copied as it is"""
+    floppy = make.mfs(FILES[:1] + [("Program with a name longer than HFS can have", b"APPL", b"PROG", content(900), content(80))])
+    path = folder / "disk"
+    path.write_bytes(make.hfs([("Images:Floppy", b"dImg", b"dCpy", make.diskcopy(floppy), b"")], blocks=3000))
+    run("extract", "--name=program", f"--to={folder / 'whole'}", path)
+    check((folder / "whole").read_bytes() == floppy, True, "the same floppy")
+    _, found, _, said = extracted("--name=program", "--alone", f"--to={folder / 'alone'}", path)
+    check(list(found), ["Program with a name longer than"], "short name")
+    check("is now called" in said, True, said)
+
+
+def test_extract_refuses(folder):
+    tool = ("APPL".encode(), b"TOOL", b"", make.resource_fork([(b"CODE", 0, content(50))]))
+    path, to = folder / "disk", folder / "to"
+    path.write_bytes(make.hfs([("One:Tool", *tool), ("Two:Tool", *tool)]))
+    large = folder / "large"
+    large.write_bytes(make.hfs([("Tool", *tool)], blocks=6000))
+    cut = folder / "cut"
+    cut.write_bytes(make.hfs([("One:" + FILES[2][0], *FILES[2][1:]), ("One:Tool", *tool)])[:55000])
+    taken = folder / "taken"
+    taken.write_bytes(b"mine")
+    for arguments, reason in [(["--name=tool", f"--to={to}", path], "--path"), (["--name=nothing", f"--to={to}", path], "nothing found"),
+                              (["--name=tool", f"--to={to}", large], "--alone"), (["--path=Test HFS:One", f"--to={to}", cut], '"Big one" can\'t be read'),
+                              (["--path=Test HFS:One", f"--to={taken}", path], "already there"),
+                              (["--name=tool", path], "--to"), ([f"--to={to}", path], "--name")]:
+        done = subprocess.run([PROGRAM, "extract", *map(str, arguments)], capture_output=True, text=True, timeout=60)
+        check((done.returncode, reason in done.stderr, to.exists()), (1, True, False), f"{arguments}: {done.stderr}")
+    check(taken.read_bytes(), b"mine", "a file that was there")
 
 
 def test_command_line(folder):

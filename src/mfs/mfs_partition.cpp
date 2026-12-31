@@ -8,6 +8,7 @@
 #include "file/disk.h"
 #include "utils.h"
 #include "report.h"
+#include <cstring>
 #include <algorithm>
 #include <stdexcept>
 #include <tuple>
@@ -115,7 +116,7 @@ void mfs_partition_t::build_root_folder()
     volume_name = from_macroman(volume_name);
 
     // Create disk and root folder
-    auto disk = std::make_shared<Disk>(volume_name, source_->description());
+    auto disk = std::make_shared<Disk>(volume_name, source_->description(), source_);
     root_folder_ = std::make_shared<Folder>(volume_name);
 
     // Calculate directory offset (dir_start is in 512-byte blocks)
@@ -206,6 +207,11 @@ void mfs_partition_t::build_root_folder()
                 auto file = std::make_shared<File>(disk, filename, type, creator,
                                                    std::move(data_fork), std::move(rsrc_fork));
 
+                //  Type, creator, flags, position and folder are in the same order as on HFS
+                finder_details_t details;
+                std::memcpy(details.info.data(), &entry->deType, 16);
+                details.is_locked = entry->deFlags & 1;
+                file->set_finder_details(details);
                 file->set_dates(be32(entry->deCrDate), be32(entry->deMdDate));
 
                 // Add file to root folder

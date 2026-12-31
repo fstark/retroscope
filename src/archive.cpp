@@ -125,6 +125,7 @@ static std::shared_ptr<File> read_file(const std::shared_ptr<Disk> &disk, const 
     const size_t entry_size = 12, header_size = 26;
     std::vector<uint8_t> resources;
     std::string type = "    ", creator = "    ";
+    finder_details_t details;
     auto extra = read_all(double_path);
     if (extra.size() >= header_size && be32(extra.data()) == 0x00051607)
     {
@@ -141,12 +142,14 @@ static std::shared_ptr<File> read_file(const std::shared_ptr<Disk> &disk, const 
             {
                 type = string_from_code(be32(extra.data() + offset));
                 creator = string_from_code(be32(extra.data() + offset + 4));
+                std::copy_n(extra.begin() + offset, std::min<uint64_t>(length, 32), details.info.begin());
             }
         }
     }
 
     auto file = std::make_shared<File>(disk, composed(path.filename().string()), type, creator,
                                        memory_fork(read_all(path)), memory_fork(std::move(resources)));
+    file->set_finder_details(details);
     struct stat status;
     if (stat(path.c_str(), &status) == 0 || stat(double_path.c_str(), &status) == 0)
 #ifdef __APPLE__

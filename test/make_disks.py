@@ -86,14 +86,15 @@ def btree(leaves, size, node_count):
     return raw.ljust(size, b"\0")
 
 
-def hfs(files, step=1, blocks=1600, loop=False):
+def hfs(files, step=1, blocks=1600, loop=False, catalog_size=48):
     """files: list of (path, type, creator, data, rsrc), with a path like "Folder:Name".
     step > 1 leaves gaps between the blocks of each file, and between those of the catalog."""
     area = bytearray(blocks * BLOCK)
-    used = set(range(64))  # extents file 0-15, catalog 16-63
+    end = 16 + catalog_size
+    used = set(range(end))  # extents file 0-15, then the catalog
 
     def store(content):
-        chain, block = [], 64
+        chain, block = [], end
         while len(chain) < (len(content) + BLOCK - 1) // BLOCK:
             while block in used:
                 block += 1
@@ -152,22 +153,22 @@ def hfs(files, step=1, blocks=1600, loop=False):
 
     catalog.sort(key=lambda item: (item[0], item[1].lower()))
     area[0:16 * BLOCK] = btree(leaves(overflow, 20), 16 * BLOCK, 16)
-    area[16 * BLOCK:64 * BLOCK] = btree(leaves([r for _, _, r in catalog], 3), 48 * BLOCK, 48)
+    area[16 * BLOCK:end * BLOCK] = btree(leaves([r for _, _, r in catalog], 3), catalog_size * BLOCK, catalog_size)
     if loop:  # the last leaf points to the first one
         last = 16 + len(leaves(catalog, 3))
         area[last * BLOCK:last * BLOCK + 4] = struct.pack(">I", 1)
 
     # A catalog in many pieces: its blocks swap places two by two
-    pieces = [[16, 48]]
+    pieces = [[16, catalog_size]]
     if step > 1:
-        pieces = [[block ^ 1, 1] for block in range(16, 64)]
-        area[16 * BLOCK:64 * BLOCK] = b"".join(area[(block ^ 1) * BLOCK:(block ^ 1) * BLOCK + BLOCK] for block in range(16, 64))
-        overflow = [struct.pack(">BBIH", 7, 0, 4, i) + packed(pieces[i:i + 3]) for i in range(3, 48, 3)] + overflow
+        pieces = [[block ^ 1, 1] for block in range(16, end)]
+        area[16 * BLOCK:end * BLOCK] = b"".join(area[(block ^ 1) * BLOCK:(block ^ 1) * BLOCK + BLOCK] for block in range(16, end))
+        overflow = [struct.pack(">BBIH", 7, 0, 4, i) + packed(pieces[i:i + 3]) for i in range(3, catalog_size, 3)] + overflow
         area[0:16 * BLOCK] = btree(leaves(overflow, 20), 16 * BLOCK, 16)
 
     info = struct.pack(">HIIHHHHHIIHIH", 0x4244, DATE, DATE, 0, len(files), 3, 0, blocks, BLOCK, 2048, 5, number, 0)
     info += pstring("Test HFS", 28) + bytes(130 - 64)
-    info += struct.pack(">I", 16 * BLOCK) + packed([[0, 16]]) + struct.pack(">I", 48 * BLOCK) + packed(pieces)
+    info += struct.pack(">I", 16 * BLOCK) + packed([[0, 16]]) + struct.pack(">I", catalog_size * BLOCK) + packed(pieces)
     return bytes(1024) + info.ljust(512, b"\0") + bytes(2 * BLOCK) + bytes(area)
 
 

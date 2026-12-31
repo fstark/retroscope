@@ -1,5 +1,7 @@
 #include "utils.h"
 
+#include <map>
+
 #include <iostream>
 #include <iomanip>
 #include <format>
@@ -142,6 +144,28 @@ void dump(const uint8_t *data, size_t size)
 void dump(const std::vector<uint8_t> &data)
 {
     dump(data.data(), data.size());
+}
+
+std::string to_macroman(const std::string &utf8_str)
+{
+    static const auto letters = []
+    {
+        std::map<std::string, char> result;
+        for (int c = 0; c < 256; c++)
+            result.try_emplace(from_macroman(std::string(1, static_cast<char>(c))), static_cast<char>(c));
+        return result;
+    }();
+
+    std::string result;
+    for (size_t i = 0; i < utf8_str.size();)
+    {
+        unsigned char first = utf8_str[i];
+        size_t size = first < 0x80 ? 1 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : 4;
+        auto letter = letters.find(utf8_str.substr(i, size));
+        result += letter == letters.end() ? '_' : letter->second;
+        i += size;
+    }
+    return result;
 }
 
 // Sanitize string by replacing control characters with escape codes and doubling backslashes

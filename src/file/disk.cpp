@@ -1,5 +1,8 @@
 #include "file/disk.h"
 
-Disk::Disk(const std::string &name, const std::string &path) : name_(name), path_(path)
+#include "data/datasource.h"
+
+Disk::Disk(const std::string &name, const std::string &path, std::shared_ptr<datasource_t> source)
+    : name_(name), path_(path), source_(std::move(source))
 {
 }

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include "file/finder_details.h"
 
 // Forward declarations
 class File;
@@ -20,6 +21,9 @@ private:
 	std::vector<std::shared_ptr<File>> files_;
 	std::vector<std::shared_ptr<Folder>> folders_;
 	Folder *parent_;
+	uint32_t created_ = 0;
+	uint32_t modified_ = 0;
+	finder_details_t finder_details_;
 	std::shared_ptr<Folder> retained_folder_;
 
 public:
@@ -51,6 +55,17 @@ public:
 
 	/** The name as it is on the disk, in UTF-8. */
 	const std::string &raw_name() const { return name_; }
+
+	/** Dates as those of a file, and what the Finder keeps: its window, its place. */
+	uint32_t created() const { return created_; }
+	uint32_t modified() const { return modified_; }
+	const finder_details_t &finder_details() const { return finder_details_; }
+	void set_details(uint32_t created, uint32_t modified, const finder_details_t &details)
+	{
+		created_ = created;
+		modified_ = modified;
+		finder_details_ = details;
+	}
 
 	/**
 	 * Get all files contained in this folder.

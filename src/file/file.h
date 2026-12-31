@@ -4,6 +4,7 @@
 #include <vector>
 #include <cstdint>
 #include <memory>
+#include "file/finder_details.h"
 
 // Forward declarations
 class Disk;
@@ -32,6 +33,7 @@ private:
 	std::unique_ptr<fork_t> rsrc_fork_;
 	uint32_t created_ = 0;
 	uint32_t modified_ = 0;
+	finder_details_t finder_details_;
 	std::shared_ptr<const file_info_t> known_info_;
 	std::string known_content_;
 
@@ -90,6 +92,9 @@ public:
 		created_ = created;
 		modified_ = modified;
 	}
+
+	const finder_details_t &finder_details() const { return finder_details_; }
+	void set_finder_details(const finder_details_t &details) { finder_details_ = details; }
 
 	/**
 	 * What an index says about this file, as its content can't be read. nullptr for a file on a disk.

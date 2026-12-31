@@ -18,6 +18,9 @@ extern bool gContent;
 std::string string_from_pstring(const uint8_t *pascalStr);
 std::string string_from_code(uint32_t code);
 std::string from_macroman(const std::string &macroman_str);
+
+// The opposite. A character that a Mac doesn't have becomes "_"
+std::string to_macroman(const std::string &utf8_str);
 std::string sanitize_string(const std::string &str);
 bool has_case_insensitive_substring(const std::string &source, const std::string &sub);
 void dump(const std::vector<uint8_t> &data);

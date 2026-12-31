@@ -5,6 +5,7 @@
 #include "file/file.h"
 #include "file/file_info.h"
 #include "file/file_visitor.h"
+#include "extract.h"
 #include "index.h"
 #include "report.h"
 #include "scan.h"
@@ -1001,8 +1002,9 @@ Commands:
   icon    The icons, each one once
   index   Write an index of a folder of disks and archives, or update the one that is there
   check   Say if the applications of a disk or an archive are new: retroscope check INDEX FILE...
+  extract Make a small disk with one application and its folder: retroscope extract --name=paint --to=NEW.dsk FILE...
 
-An index can be used in place of the disks, with any command but icon. It has everything about the
+An index can be used in place of the disks, with any command but icon and extract. It has everything about the
 files, but not what is in them.
 
 Choose files, with any command:
@@ -1016,6 +1018,8 @@ Options:
   --json           list: one line of JSON for each file, with its version, dates and MD5
   --content        diff, dups, list --group: compare the content, not only names and sizes
   --to=FILE        index: where to write it. If not given, retroscope.index in the folder
+  --path=PATH      extract: the exact file or folder, as "apps --places" shows it: "Disk:Folder:Name"
+  --alone          extract: only the file, without its folder
   --download       index: also read the disks that are only in the cloud, which downloads them
   --retry          index: read again the disks and archives that had something unreadable
   --remove-missing index: forget the disks that aren't in the folder any more
@@ -1050,7 +1054,7 @@ int main(int argc, char *argv[])
         //  A mistyped option would otherwise do nothing, without a word
         for (const auto &[flag, value] : flags)
         {
-            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "download", "retry", "remove-missing"};
+            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "path", "alone", "download", "retry", "remove-missing"};
             if (!known.contains(flag))
             {
                 std::cerr << "Error: unknown option --" << flag << ". See retroscope --help\n";
@@ -1058,9 +1062,9 @@ int main(int argc, char *argv[])
             }
         }
 
-        if (command != "list" && command != "apps" && command != "diff" && command != "icon" && command != "dups" && command != "index" && command != "check")
+        if (command != "list" && command != "apps" && command != "diff" && command != "icon" && command != "dups" && command != "index" && command != "check" && command != "extract")
         {
-            std::cerr << "Error: First argument must be 'list', 'apps', 'diff', 'icon', 'dups', 'index' or 'check'\n";
+            std::cerr << "Error: First argument must be 'list', 'apps', 'diff', 'icon', 'dups', 'index', 'check' or 'extract'\n";
             return 1;
         }
 
@@ -1144,10 +1148,34 @@ int main(int argc, char *argv[])
             return 0;
         }
 
-        if (command == "icon" && std::any_of(paths.begin(), paths.end(), [](const auto &path) { return is_index(path); }))
+        if ((command == "icon" || command == "extract") && std::any_of(paths.begin(), paths.end(), [](const auto &path) { return is_index(path); }))
         {
-            std::cerr << "Error: the icons aren't in an index, only in the disks\n";
+            std::cerr << "Error: an index doesn't have what is in the files: use the disk itself\n";
             return 1;
+        }
+
+        if (command == "extract")
+        {
+            auto to = get_arg(flags, "to", ""s), path = get_arg(flags, "path", ""s);
+            if (to.empty() || (path.empty() && filters.empty()))
+            {
+                std::cerr << "Error: 'extract' needs --to=FILE, and --name, --creator or --path to say what to take\n";
+                return 1;
+            }
+            if (path.empty() && gType.empty())
+                filters.push_back(std::make_shared<type_filter_t>("APPL"));
+            auto extractor = std::make_shared<extractor_t>(path, get_arg(flags, "alone", false));
+            filter_visitor_t visitor{filters, extractor};
+            //  What is unreadable elsewhere on a large disk isn't the question here
+            std::vector<std::pair<std::string, std::string>> unread;
+            listen_to_not_read([&unread](const std::string &where, const std::string &why) { unread.emplace_back(where, why); });
+            scan_paths(paths, visitor);
+            listen_to_not_read(nullptr);
+            for (const auto &[where, why] : unread)
+                if (extractor->is_concerned_by(where))
+                    not_read(where, why);
+            extractor->write(to);
+            return 0;
         }
 
         if (command == "apps")
