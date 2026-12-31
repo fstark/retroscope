@@ -330,8 +330,8 @@ def test_extract(folder):
     check(f"{len(wanted)} files" in said, True, said)
     name, found, _, _ = extracted("--alone", "--creator=TOOL", f"--to={folder / 'alone.dsk'}", path)
     check((name, list(found)), ("The Tool", ["The Tool"]), "only the application")
-    name, found, _, _ = extracted("--path=Test HFS:Apps:Tool:Outer", f"--to={folder / 'path.dsk'}", path)
-    check((name, list(found)), ("Outer", ["Inner:Deep"]), "a folder by its path")
+    name, found, _, _ = extracted("--path=Test HFS:Apps:Tool:Outer", "--disk-name=Été 1", f"--to={folder / 'path.dsk'}", path)
+    check((name, list(found)), ("Été 1", ["Inner:Deep"]), "a folder by its path")
     check(len((folder / "alone.dsk").read_bytes()), 819200, "size of a small disk")
 
 

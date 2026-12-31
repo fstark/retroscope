@@ -89,6 +89,7 @@ The folder of the application becomes an HFS disk, with the same dates, icon pos
 800K or 1440K if that is enough. A Mac can open it, and copy the application from it.
 
 - An application that isn't in a folder, but at the top of a floppy, gives a copy of this whole floppy.
+- `--disk-name="MacWrite 5.0"` names the disk, for a folder that is only called "5.0".
 - `--alone` takes the application without the other files.
 - `--path` can also be a larger folder than the application's, or the whole disk.
 - The comments that "Get Info" shows aren't copied.

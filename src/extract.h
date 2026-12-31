@@ -40,6 +40,9 @@ public:
     /** Is this about the disk or archive that the application comes from? Always true if nothing was found. */
     bool is_concerned_by(const std::string &unread_place) const;
 
-    /** Write the disk. Throws if nothing was found, or too much. */
-    void write(const std::filesystem::path &to) const;
+    /**
+     * Write the disk. Throws if nothing was found, or too much.
+     * @param disk_name Its name for the Mac. If empty, that of the folder
+     */
+    void write(const std::filesystem::path &to, const std::string &disk_name) const;
 };

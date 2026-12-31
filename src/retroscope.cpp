@@ -1019,6 +1019,7 @@ Options:
   --content        diff, dups, list --group: compare the content, not only names and sizes
   --to=FILE        index: where to write it. If not given, retroscope.index in the folder
   --path=PATH      extract: the exact file or folder, as "apps --places" shows it: "Disk:Folder:Name"
+  --disk-name=NAME extract: the name of the new disk. If not given, that of the folder
   --alone          extract: only the file, without its folder
   --download       index: also read the disks that are only in the cloud, which downloads them
   --retry          index: read again the disks and archives that had something unreadable
@@ -1054,7 +1055,7 @@ int main(int argc, char *argv[])
         //  A mistyped option would otherwise do nothing, without a word
         for (const auto &[flag, value] : flags)
         {
-            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "path", "alone", "download", "retry", "remove-missing"};
+            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "path", "disk-name", "alone", "download", "retry", "remove-missing"};
             if (!known.contains(flag))
             {
                 std::cerr << "Error: unknown option --" << flag << ". See retroscope --help\n";
@@ -1174,7 +1175,7 @@ int main(int argc, char *argv[])
             for (const auto &[where, why] : unread)
                 if (extractor->is_concerned_by(where))
                     not_read(where, why);
-            extractor->write(to);
+            extractor->write(to, get_arg(flags, "disk-name", ""s));
             return 0;
         }
 
