@@ -228,8 +228,17 @@ def test_same_content(folder):
     check("2 different applications, from 1 creators" in out, True, "applications in " + out)
     out, _ = run("dups", "--content", path)
     check("Summary: 1 duplicate groups with 2 total files" in out, True, "duplicates in " + out)
+    check("There are also 2 empty files" in out, True, "empty files in " + out)
     out, _ = run("list", "--group", "--content", "--type=APPL", path)
     check("Found 2 groups with a total of 3 files" in out, True, "groups in " + out)
+
+
+def test_command_line(folder):
+    help_text, _ = run("--help")
+    for word in ("apps", "--places", "--json", "--content", "unar", "MFS"):
+        check(word in help_text, True, f"{word} in the help")
+    done = subprocess.run([PROGRAM, "apps", "--place", str(folder)], capture_output=True, text=True)
+    check((done.returncode, "--place" in done.stderr), (1, True), "a mistyped option")
 
 
 def test_samples(_):

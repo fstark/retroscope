@@ -23,6 +23,7 @@
 #include <vector>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <tuple>
 #include <unordered_set>
 #include <cassert>
@@ -290,6 +291,7 @@ private:
 class duplicate_detector_t : public file_visitor_t
 {
     std::map<std::string, std::vector<std::shared_ptr<File>>> file_groups_;
+    size_t empty_file_count_ = 0;
     bool use_content_comparison_;
 
 public:
@@ -297,9 +299,12 @@ public:
 
     void visit_file(std::shared_ptr<File> file) override
     {
-        //  All empty files have the same content: none
+        //  Empty files are all alike. There can be hundreds, so they are only counted.
         if (use_content_comparison_ && file->data_size() + file->rsrc_size() == 0)
+        {
+            empty_file_count_++;
             return;
+        }
         auto key = get_file_key(file);
         file->retain_folder();
         file_groups_[key].push_back(file);
@@ -364,6 +369,8 @@ public:
             std::cout << std::format("Summary: {} duplicate groups with {} total files\n", 
                                    duplicate_group_count, total_duplicate_files);
         }
+        if (empty_file_count_ > 1)
+            std::cout << std::format("There are also {} empty files, all alike\n", empty_file_count_);
     }
 
 private:
@@ -892,29 +899,41 @@ using namespace std::string_literals;
     retroscope list <file_or_directories> [--type=XXXX] [--creator=XXXX] [--name=substring] [--group]
 */
 
+static const char *usage = R"(Usage: retroscope COMMAND [options] DISK_OR_FOLDER...
+
+Finds the files on old Macintosh disks: HFS and MFS disk images, hard disks, CD-ROMs, DiskCopy images.
+Disk images and archives (StuffIt, Compact Pro...) inside a disk are opened too. Archives need the
+unar program. A folder is searched with its subfolders. Nothing is ever written to a disk.
+
+Commands:
+  apps    The applications, with their versions, dates, sizes and memory
+  list    Every file, with its resources
+  diff    The files of the last disk that aren't on the others
+  dups    The files that are there more than once
+  icon    The icons, each one once
+
+Choose files, with any command:
+  --type=XXXX      Only this type. --type=XXXX/YYYY for a type and a creator
+  --creator=XXXX   Only this creator
+  --name=TEXT      Only names with this text in them
+
+Options:
+  --places         apps: show where each application is
+  --group          list: put files with the same name, type and creator together
+  --json           list: one line of JSON for each file, with its version, dates and MD5
+  --content        diff, dups, list --group: compare the content, not only names and sizes
+  --verbose        List everything that couldn't be read, not only a few examples
+  --help           Show this text
+
+Example:
+  retroscope apps --places --name=paint ~/Disks
+)";
+
 int main(int argc, char *argv[])
 {
     if (argc < 2)
     {
-        std::cerr << "Usage: " << argv[0] << " {list|apps|diff|icon|dups} <disk_image_file_or_directory> [additional_paths...]\n";
-        std::cerr << "Analyzes vintage Macintosh HFS disk images and list content.\n";
-        std::cerr << "Commands:\n";
-        std::cerr << "  list - List files in the disk images\n";
-        std::cerr << "  apps - List the applications, with their versions\n";
-        std::cerr << "  diff - Show files that differ between disk images\n";
-        std::cerr << "  icon - Extract and deduplicate ICON resources using MD5 hashes\n";
-        std::cerr << "  dups - Find and show duplicate files across disk images\n";
-        std::cerr << "If a directory is provided, recursively processes all files in it.\n";
-        std::cerr << "Multiple paths can be specified to process them all.\n";
-        std::cerr << "Options:\n";
-        std::cerr << "  --type=XXXX    Filter by file type\n";
-        std::cerr << "  --creator=XXXX Filter by file creator\n";
-        std::cerr << "  --name=substr  Filter by filename substring\n";
-        std::cerr << "  --group        Group files by type/creator (list command only)\n";
-        std::cerr << "  --content      Compare the content, not only names and sizes (diff, dups and list --group)\n";
-        std::cerr << "  --json         One line of JSON for each file, with versions, dates and MD5 (list command only)\n";
-        std::cerr << "  --places       Show where each application is (apps command only)\n";
-        std::cerr << "  --verbose      Show everything that couldn't be read, not only a few examples\n";
+        std::cerr << usage;
         return 1;
     }
 
@@ -922,6 +941,23 @@ int main(int argc, char *argv[])
     {
         // Parse command line arguments
         auto [command, flags, paths] = parse_arguments(argc, argv);
+
+        if (flags.contains("help") || command == "help")
+        {
+            std::cout << usage;
+            return 0;
+        }
+
+        //  A mistyped option would otherwise do nothing, without a word
+        for (const auto &[flag, value] : flags)
+        {
+            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose"};
+            if (!known.contains(flag))
+            {
+                std::cerr << "Error: unknown option --" << flag << ". See retroscope --help\n";
+                return 1;
+            }
+        }
 
         if (command != "list" && command != "apps" && command != "diff" && command != "icon" && command != "dups")
         {
