@@ -9,6 +9,7 @@
 #include "data/ndif_datasource.h"
 #include "file/file.h"
 #include "file/folder.h"
+#include "index.h"
 #include "partition.h"
 #include "report.h"
 #include "utils.h"
@@ -173,45 +174,53 @@ static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string
         scan_folder(subfolder, where + ":" + subfolder->name(), visitor, depth);
 }
 
-static void scan_file(const std::filesystem::path &path, file_visitor_t &visitor)
+void scan_file(const std::filesystem::path &path, const std::string &name, file_visitor_t &visitor)
 {
     try
     {
-        scan_inside(std::make_shared<file_datasource_t>(path), nullptr, path.filename().string(), "", true, visitor, 0);
+        scan_inside(std::make_shared<file_datasource_t>(path, name), nullptr, path.filename().string(), "", true, visitor, 0);
     }
     catch (const std::exception &error)
     {
-        not_read(path.string(), error.what());
+        not_read(name, error.what());
     }
+}
+
+std::vector<std::filesystem::path> files_in(const std::filesystem::path &folder)
+{
+    namespace fs = std::filesystem;
+    std::vector<fs::path> files;
+    std::error_code error;
+    fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, error), end;
+    while (!error && it != end)
+    {
+        std::error_code ignored;
+        if (it->is_regular_file(ignored))
+            files.push_back(it->path());
+        else if (it->is_directory(ignored) && access(it->path().c_str(), R_OK | X_OK) != 0)
+            not_read(it->path().string(), "folder without permission");
+        it.increment(error);
+    }
+    if (error)
+        not_read(folder.string(), error.message());
+    std::sort(files.begin(), files.end());
+    return files;
 }
 
 void scan_paths(const std::vector<std::filesystem::path> &paths, file_visitor_t &visitor)
 {
-    namespace fs = std::filesystem;
     for (const auto &path : paths)
     {
         std::error_code error;
-        if (!fs::is_directory(path, error))
+        if (std::filesystem::is_directory(path, error))
         {
-            scan_file(path, visitor);
-            continue;
+            for (const auto &file : files_in(path))
+                if (!is_index(file))
+                    scan_file(file, file.string(), visitor);
         }
-
-        std::vector<fs::path> files;
-        fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, error), end;
-        while (!error && it != end)
-        {
-            std::error_code ignored;
-            if (it->is_regular_file(ignored))
-                files.push_back(it->path());
-            else if (it->is_directory(ignored) && access(it->path().c_str(), R_OK | X_OK) != 0)
-                not_read(it->path().string(), "folder without permission");
-            it.increment(error);
-        }
-        if (error)
-            not_read(path.string(), error.message());
-        std::sort(files.begin(), files.end());
-        for (const auto &file : files)
-            scan_file(file, visitor);
+        else if (is_index(path))
+            read_index(path, visitor);
+        else
+            scan_file(path, path.string(), visitor);
     }
 }

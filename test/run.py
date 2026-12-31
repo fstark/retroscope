@@ -233,6 +233,70 @@ def test_same_content(folder):
     check("Found 2 groups with a total of 3 files" in out, True, "groups in " + out)
 
 
+def test_index(folder):
+    """An index gives the same answers as the disks, also when they aren't there"""
+    disks = folder / "disks"
+    (disks / "Old").mkdir(parents=True)
+    tools = [("Tool", b"APPL", b"TOOL", b"", make.resource_fork([(b"vers", 1, version(v)), (b"CODE", 0, content(50))])) for v in ("1.0", "2.0")]
+    odd = ("Odd \"n\r\\é", b"\xb6\xc4\0a", b"ttxt", b"x", b"")
+    (disks / "a").write_bytes(make.hfs([("A:Tool", *tools[0][1:]), ("B:Tool", *tools[0][1:]), odd, ("Empty", b"TEXT", b"ttxt", b"", b"")]))
+    (disks / "Old/b").write_bytes(make.mfs(FILES))
+    (disks / "c").write_bytes(content(3000))
+    index = disks / "retroscope.index"
+    out, errors = run("index", disks)
+    check(("3 read now, 0 as before" in out, errors), (True, ""), "first index: " + out + errors)
+
+    commands = [("apps", "--places"), ("list", "--json"), ("list", "--group", "--content"), ("dups",), ("dups", "--content"), ("apps", "--name=tool")]
+    without_folder = lambda texts: [text.replace(str(disks) + "/", "") for text in texts]
+    expected = [without_folder(run(*command, disks / "Old/b", disks / "a", disks / "c")) for command in commands]
+    out, _ = run("index", disks)
+    check("0 read now, 3 as before" in out, True, "nothing changed: " + out)
+    moved = folder / "elsewhere"
+    index.rename(moved)
+    disks.rename(folder / "gone")
+    for command, texts in zip(commands, expected):
+        check(list(run(*command, moved)), texts, " ".join(command))
+    check("    DATA x 20\n" in run("list", moved)[0], True, "resources are only counted in an index")
+    done = subprocess.run([PROGRAM, "icon", str(moved)], capture_output=True, text=True)
+    check(done.returncode, 1, "icons of an index")
+
+
+def test_index_update(folder):
+    index = folder / "retroscope.index"
+    for name in "abc":
+        (folder / name).write_bytes(make.hfs(FILES[:1]))
+    run("index", folder)
+    (folder / "a").write_bytes(make.hfs(FILES[:2], blocks=1700))
+    (folder / "b").unlink()
+    (folder / "d").write_bytes(b"not a disk")
+    out, _ = run("index", folder)
+    check("2 read now, 1 as before" in out and "1 aren't in the folder: kept" in out, True, "update: " + out)
+    names = lambda: sorted(f["image"].split(" [")[0] + ":" + f["name"] for f in listed(index)[0])
+    check(names(), ["a:Drawing", "a:Letter", "b:Letter", "c:Letter"], "files after the update")
+    out, _ = run("index", "--remove-missing", "--retry", folder)
+    check("1 read now, 2 as before" in out and "forgotten" in out, True, "second update: " + out)
+    check(names(), ["a:Drawing", "a:Letter", "c:Letter"], "files after forgetting b")
+
+    index.write_text('{"retroscope_index":999}\n')
+    done = subprocess.run([PROGRAM, "index", str(folder)], capture_output=True, text=True)
+    check((done.returncode != 0, index.read_text()), (True, '{"retroscope_index":999}\n'), "an index of another version is left alone")
+
+
+def test_check(folder):
+    tool = lambda text, size=50: make.resource_fork([(b"vers", 1, version(text)), (b"CODE", 0, bytes(size))])
+    disks = folder / "disks"
+    disks.mkdir()
+    (disks / "a").write_bytes(make.hfs([("Tool", b"APPL", b"TOOL", b"", tool("1.0")), ("Note", b"TEXT", b"ttxt", b"hello", b"")]))
+    run("index", f"--to={folder / 'index'}", disks)
+    new = folder / "new"
+    new.write_bytes(make.hfs([("Same", b"APPL", b"TOOL", b"", tool("1.0")), ("Other", b"APPL", b"TOOL", b"", tool("1.0", 60)), ("Newer", b"APPL", b"TOOL", b"", tool("2.0")),
+                              ("Unknown", b"APPL", b"UNKN", b"", tool("3.0")), ("Note", b"TEXT", b"ttxt", b"hello", b""), ("Panel", b"cdev", b"PANL", b"", tool("4.0"))]))
+    out, _ = run("check", folder / "index", new)
+    for text in ("Same | 1.0 | already there, identical, in a", "Other | 1.0 | this version is there, but the file is different", "Newer | 2.0 | new version. There: [1.0]",
+                 "Unknown | 3.0 | new application", "Other files: 1 new, 1 already there", "    Panel | 4.0 | cdev"):
+        check(text in out, True, f"{text!r} in {out!r}")
+
+
 def test_command_line(folder):
     help_text, _ = run("--help")
     for word in ("apps", "--places", "--json", "--content", "unar", "MFS"):

@@ -2,12 +2,22 @@
 
 #include <format>
 #include <iostream>
+#include <map>
 
+static std::function<void(const std::string &, const std::string &)> current_listener;
 static std::map<std::string, std::vector<std::string>> places_by_reason;
 
 void not_read(const std::string &where, const std::string &why)
 {
-    places_by_reason[why].push_back(where);
+    if (current_listener)
+        current_listener(where, why);
+    else
+        places_by_reason[why].push_back(where);
+}
+
+void listen_to_not_read(std::function<void(const std::string &, const std::string &)> listener)
+{
+    current_listener = std::move(listener);
 }
 
 void print_not_read(bool verbose)

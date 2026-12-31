@@ -35,5 +35,14 @@ file_info_t read_file_info(const File &file);
 /** A Macintosh date as YYYY-MM-DD, or empty. */
 std::string string_from_mac_date(uint32_t date);
 
-/** One line of JSON with all that we know about a file. */
-std::string json_from_file(const File &file);
+/** The opposite. 0 if it is empty. */
+uint32_t mac_date_from_string(const std::string &date);
+
+/**
+ * One line of JSON with all that we know about a file.
+ * @param for_index True to add what an index needs to compare the contents
+ */
+std::string json_from_file(const File &file, bool for_index = false);
+
+/** A text between quotes, for JSON. */
+std::string json_quoted(const std::string &text);

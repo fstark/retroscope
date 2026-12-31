@@ -9,6 +9,7 @@
 class Disk;
 class Folder;
 class fork_t;
+struct file_info_t;
 
 /**
  * Represents a file in a Mac filesystem (MFS/HFS).
@@ -31,6 +32,8 @@ private:
 	std::unique_ptr<fork_t> rsrc_fork_;
 	uint32_t created_ = 0;
 	uint32_t modified_ = 0;
+	std::shared_ptr<const file_info_t> known_info_;
+	std::string known_content_;
 
 public:
 	/**
@@ -87,6 +90,21 @@ public:
 		created_ = created;
 		modified_ = modified;
 	}
+
+	/**
+	 * What an index says about this file, as its content can't be read. nullptr for a file on a disk.
+	 */
+	const std::shared_ptr<const file_info_t> &known_info() const { return known_info_; }
+	void set_known(std::shared_ptr<const file_info_t> info, const std::string &resources_md5)
+	{
+		known_info_ = std::move(info);
+		known_content_ = resources_md5;
+	}
+
+	/**
+	 * MD5 of the resources, whatever their order in the fork. "0" if there are none.
+	 */
+	std::string resources_md5() const;
 
 	/**
 	 * Get the size of the data fork.

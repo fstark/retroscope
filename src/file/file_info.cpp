@@ -107,6 +107,9 @@ static void read_resources(const File &file, const std::vector<uint8_t> &fork, f
 
 file_info_t read_file_info(const File &file)
 {
+    if (file.known_info())
+        return *file.known_info();
+
     file_info_t info;
     try
     {
@@ -140,7 +143,19 @@ std::string string_from_mac_date(uint32_t date)
     return std::format("{:%Y-%m-%d}", day);
 }
 
-static std::string quoted(const std::string &text)
+uint32_t mac_date_from_string(const std::string &date)
+{
+    int year;
+    unsigned month, day;
+    if (sscanf(date.c_str(), "%d-%u-%u", &year, &month, &day) != 3)
+        return 0;
+    using namespace std::chrono;
+    auto days_since_1904 = sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}} - sys_days{1904y / January / 1};
+    //  Not 0 for the first day, as this means that there is no date
+    return std::max<uint32_t>(1, static_cast<uint32_t>(days_since_1904.count() * 86400));
+}
+
+std::string json_quoted(const std::string &text)
 {
     std::string result = "\"";
     for (char c : text)
@@ -155,7 +170,7 @@ static std::string quoted(const std::string &text)
     return result + "\"";
 }
 
-std::string json_from_file(const File &file)
+std::string json_from_file(const File &file, bool for_index)
 {
     auto info = read_file_info(file);
 
@@ -164,12 +179,12 @@ std::string json_from_file(const File &file)
         path = folder->raw_name() + (path.empty() ? "" : ":") + path;
 
     std::string json = std::format(R"({{"image":{},"path":{},"name":{},"type":{},"creator":{},"data":{},"rsrc":{},"created":{},"modified":{})",
-                                   quoted(file.disk()->path()), quoted(path), quoted(file.raw_name()), quoted(file.type()), quoted(file.creator()),
-                                   file.data_size(), file.rsrc_size(), quoted(string_from_mac_date(file.created())), quoted(string_from_mac_date(file.modified())));
+                                   json_quoted(file.disk()->path()), json_quoted(path), json_quoted(file.raw_name()), json_quoted(file.type()), json_quoted(file.creator()),
+                                   file.data_size(), file.rsrc_size(), json_quoted(string_from_mac_date(file.created())), json_quoted(string_from_mac_date(file.modified())));
     auto add = [&json](const char *key, const std::string &value)
     {
         if (!value.empty())
-            json += std::format(",\"{}\":{}", key, quoted(value));
+            json += std::format(",\"{}\":{}", key, json_quoted(value));
     };
     add("version", info.version);
     add("version_long", info.version_long);
@@ -179,6 +194,9 @@ std::string json_from_file(const File &file)
     add("data_start", info.data_start);
     add("data_md5", info.data_md5);
     add("rsrc_md5", info.rsrc_md5);
+    //  Often the same as rsrc_md5's, but not when the resources are in another order
+    if (for_index && file.rsrc_size())
+        add("content", file.resources_md5());
     add("error", info.error);
     if (!info.resources.empty())
     {
@@ -186,7 +204,7 @@ std::string json_from_file(const File &file)
         bool first = true;
         for (const auto &[type, count] : info.resources)
         {
-            json += std::format("{}{}:{}", first ? "" : ",", quoted(type), count);
+            json += std::format("{}{}:{}", first ? "" : ",", json_quoted(type), count);
             first = false;
         }
         json += "}";

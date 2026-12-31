@@ -2,10 +2,9 @@
 #include <stdexcept>
 #include <vector>
 
-file_datasource_t::file_datasource_t(const std::filesystem::path &file_path)
-    : file_(file_path, std::ios::binary)
+file_datasource_t::file_datasource_t(const std::filesystem::path &file_path, const std::string &description)
+    : file_(file_path, std::ios::binary), description_(description)
 {
-    description_ = file_path.string();
     if (!file_.is_open())
     {
         throw std::runtime_error("Cannot open file: " + file_path.string());

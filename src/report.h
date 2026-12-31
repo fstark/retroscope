@@ -1,6 +1,6 @@
 #pragma once
 
-#include <map>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -9,6 +9,11 @@
  * on the error output, so it never mixes with the results.
  */
 void not_read(const std::string &where, const std::string &why);
+
+/**
+ * Send what couldn't be read to a function, instead of the list. nullptr to go back to the list.
+ */
+void listen_to_not_read(std::function<void(const std::string &where, const std::string &why)> listener);
 
 /**
  * Print the list, grouped by reason.

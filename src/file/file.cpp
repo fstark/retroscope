@@ -1,5 +1,6 @@
 #include "file/file.h"
 #include "file/folder.h"
+#include "file/file_info.h"
 #include "fork.h"
 #include "utils.h"
 #include "utils/md5.h"
@@ -198,8 +199,18 @@ std::vector<uint8_t> File::read_rsrc(uint32_t offset, uint32_t size)
     return rsrc_fork_->read(offset, size);
 }
 
+std::string File::resources_md5() const
+{
+    if (!known_info_)
+        return calculate_rsrc_md5();
+    return known_content_.empty() ? "0" : known_content_;
+}
+
 std::string File::content_key() const
 {
+    if (known_info_)
+        return std::format("{}|{}|{}|{}|{}", type_, creator_, data_size_, data_size_ ? known_info_->data_md5 : "0", resources_md5());
+
     // Calculate MD5 of data fork
     std::string data_md5 = "0"; // Default for empty data fork
     if (data_size_ > 0)

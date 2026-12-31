@@ -49,10 +49,30 @@ A line is one build of an application: copies with the same content are counted,
 | `diff` | The files of the last disk that aren't on the others |
 | `dups` | The files that are there more than once |
 | `icon` | The icons |
+| `index` | Writes all that is known about a folder of disks in one file |
+| `check` | Says if the applications in a new download are already in an index |
 
 They all take several disks or folders, and `--type=APPL`, `--creator=MPNT` and `--name=paint` to choose files.
 `--content` compares what is in the files, not only names and sizes. `--verbose` lists everything
 that couldn't be read, not only a few examples.
+
+### A collection that isn't on this computer
+
+```
+$ ./retroscope index MyDisks/                       # writes MyDisks/retroscope.index
+$ ./retroscope apps --name=paint retroscope.index   # the disks aren't needed any more
+$ ./retroscope check retroscope.index ~/Downloads/MacPaint.sit
+MacPaint | 1.3 | new version. There: [MacPaint Version 1.0] [MacPaint Version 1.5]
+```
+
+An index can be used in place of the disks with any command but `icon`. It has the names, versions, dates
+and checksums, but not the files themselves. `list` then counts the resources of each type, without their
+numbers and sizes.
+
+Run `index` again after adding disks: only the new and changed ones are read. A disk that isn't in the folder
+any more stays in the index, until `--remove-missing`. On macOS, a file that Dropbox or iCloud keeps only
+online isn't read, and is reported: `--download` reads it, which downloads it. `--retry` reads again what had
+something unreadable, for example after an update of retroscope.
 
 ## Testing
 

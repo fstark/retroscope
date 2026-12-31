@@ -11,7 +11,7 @@ class file_datasource_t : public datasource_t
     std::string description_;
 
 public:
-    file_datasource_t(const std::filesystem::path &file_path);
+    file_datasource_t(const std::filesystem::path &file_path, const std::string &description);
 
     std::string description() const override;
     uint64_t size() const override;

@@ -5,6 +5,7 @@
 #include "file/file.h"
 #include "file/file_info.h"
 #include "file/file_visitor.h"
+#include "index.h"
 #include "report.h"
 #include "scan.h"
 #include "rsrc/rsrc.h"
@@ -435,7 +436,12 @@ public:
         // }
 
         // Dump resource fork if present
-        if (file->rsrc_size() > 0)
+        if (file->known_info())
+        {
+            for (const auto &[type, count] : file->known_info()->resources)
+                std::cout << std::format("    {} x {}\n", type, count);
+        }
+        else if (file->rsrc_size() > 0)
         {
             try
             {
@@ -536,6 +542,7 @@ class application_lister_t : public file_visitor_t
     std::map<std::string, std::map<std::string, build_t>> applications_;
     bool show_places_;
 
+public:
     //  Some signatures are a whole address: keep the start, without cutting a character in two
     static std::string shortened(const std::string &text)
     {
@@ -555,7 +562,6 @@ class application_lister_t : public file_visitor_t
         return has_creator ? creator : file.name();
     }
 
-public:
     explicit application_lister_t(bool show_places) : show_places_(show_places) {}
 
     void visit_file(std::shared_ptr<File> file) override
@@ -579,8 +585,9 @@ public:
             std::vector<const build_t *> sorted;
             for (const auto &[key, build] : builds)
                 sorted.push_back(&build);
-            std::sort(sorted.begin(), sorted.end(), [](auto *a, auto *b)
-                      { return std::tie(a->created, a->name) < std::tie(b->created, b->name); });
+            //  By day: an index doesn't have the time
+            std::stable_sort(sorted.begin(), sorted.end(), [](auto *a, auto *b)
+                             { return std::make_pair(a->created / 86400, a->name) < std::make_pair(b->created / 86400, b->name); });
 
             std::cout << group << "\n";
             for (auto *build : sorted)
@@ -605,6 +612,87 @@ public:
             build_count += builds.size();
         }
         std::cout << std::format("{} different applications, from {} creators\n", build_count, applications_.size());
+    }
+};
+
+//  Compares applications with those of an index: are they new?
+class newcomer_checker_t : public file_visitor_t
+{
+    struct known_t
+    {
+        std::set<std::string> versions;
+        std::map<std::string, std::string> places; // content -> where
+    };
+
+    std::map<std::string, known_t> applications_;
+    std::set<std::string> others_;
+    bool is_learning_ = true;
+    std::vector<std::string> new_files_;
+    size_t known_files_ = 0;
+
+    static std::string version_of(const File &file)
+    {
+        auto info = read_file_info(file);
+        return info.best_version().empty() ? "no version" : application_lister_t::shortened(info.best_version());
+    }
+
+public:
+    void stop_learning() { is_learning_ = false; }
+
+    void visit_file(std::shared_ptr<File> file) override
+    {
+        if (file->data_size() + file->rsrc_size() == 0)
+            return;
+        auto key = file->content_key();
+        bool is_application = file->type() == "APPL";
+        if (is_learning_)
+        {
+            if (is_application)
+            {
+                auto &known = applications_[application_lister_t::group_of(*file)];
+                known.versions.insert(version_of(*file));
+                known.places.try_emplace(key, file->disk()->path());
+            }
+            else
+                others_.insert(key);
+            return;
+        }
+
+        if (!is_application)
+        {
+            if (others_.contains(key))
+                known_files_++;
+            else
+                new_files_.push_back(std::format("{} | {} | {}", file->name(), version_of(*file), file->type()));
+            return;
+        }
+        std::cout << std::format("{} | {} | ", file->name(), version_of(*file));
+        auto known = applications_.find(application_lister_t::group_of(*file));
+        if (known == applications_.end())
+        {
+            std::cout << "new application\n";
+            return;
+        }
+        auto &[versions, places] = known->second;
+        if (auto place = places.find(key); place != places.end())
+        {
+            std::cout << "already there, identical, in " << place->second << "\n";
+            return;
+        }
+        std::cout << (versions.contains(version_of(*file)) ? "this version is there, but the file is different" : "new version") << ". There:";
+        for (const auto &version : versions)
+            std::cout << " [" << version << "]";
+        std::cout << "\n";
+    }
+
+    void print_others(bool verbose) const
+    {
+        const size_t shown = verbose ? new_files_.size() : std::min<size_t>(new_files_.size(), 10);
+        std::cout << std::format("Other files: {} new, {} already there\n", new_files_.size(), known_files_);
+        for (size_t i = 0; i < shown; i++)
+            std::cout << "    " << new_files_[i] << "\n";
+        if (shown < new_files_.size())
+            std::cout << std::format("    and {} more, --verbose lists them\n", new_files_.size() - shown);
     }
 };
 
@@ -911,6 +999,11 @@ Commands:
   diff    The files of the last disk that aren't on the others
   dups    The files that are there more than once
   icon    The icons, each one once
+  index   Write an index of a folder of disks and archives, or update the one that is there
+  check   Say if the applications of a disk or an archive are new: retroscope check INDEX FILE...
+
+An index can be used in place of the disks, with any command but icon. It has everything about the
+files, but not what is in them.
 
 Choose files, with any command:
   --type=XXXX      Only this type. --type=XXXX/YYYY for a type and a creator
@@ -922,11 +1015,17 @@ Options:
   --group          list: put files with the same name, type and creator together
   --json           list: one line of JSON for each file, with its version, dates and MD5
   --content        diff, dups, list --group: compare the content, not only names and sizes
+  --to=FILE        index: where to write it. If not given, retroscope.index in the folder
+  --download       index: also read the disks that are only in the cloud, which downloads them
+  --retry          index: read again the disks and archives that had something unreadable
+  --remove-missing index: forget the disks that aren't in the folder any more
   --verbose        List everything that couldn't be read, not only a few examples
   --help           Show this text
 
-Example:
+Examples:
   retroscope apps --places --name=paint ~/Disks
+  retroscope index ~/Disks
+  retroscope check ~/Disks/retroscope.index ~/Downloads/MacPaint.sit
 )";
 
 int main(int argc, char *argv[])
@@ -951,7 +1050,7 @@ int main(int argc, char *argv[])
         //  A mistyped option would otherwise do nothing, without a word
         for (const auto &[flag, value] : flags)
         {
-            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose"};
+            static const std::set<std::string> known = {"type", "creator", "name", "places", "group", "json", "content", "verbose", "to", "download", "retry", "remove-missing"};
             if (!known.contains(flag))
             {
                 std::cerr << "Error: unknown option --" << flag << ". See retroscope --help\n";
@@ -959,9 +1058,9 @@ int main(int argc, char *argv[])
             }
         }
 
-        if (command != "list" && command != "apps" && command != "diff" && command != "icon" && command != "dups")
+        if (command != "list" && command != "apps" && command != "diff" && command != "icon" && command != "dups" && command != "index" && command != "check")
         {
-            std::cerr << "Error: First argument must be 'list', 'apps', 'diff', 'icon' or 'dups'\n";
+            std::cerr << "Error: First argument must be 'list', 'apps', 'diff', 'icon', 'dups', 'index' or 'check'\n";
             return 1;
         }
 
@@ -1010,6 +1109,46 @@ int main(int argc, char *argv[])
                 print_not_read(verbose);
             }
         } report_at_end{get_arg(flags, "verbose", false)};
+
+        if (command == "index")
+        {
+            if (paths.size() != 1)
+            {
+                std::cerr << "Error: 'index' needs one folder\n";
+                return 1;
+            }
+            auto to = get_arg(flags, "to", ""s);
+            update_index(paths[0], to.empty() ? paths[0] / "retroscope.index" : std::filesystem::path(to),
+                         {get_arg(flags, "download", false), get_arg(flags, "retry", false), get_arg(flags, "remove-missing", false)});
+            return 0;
+        }
+
+        if (command == "check")
+        {
+            if (paths.size() < 2 || !is_index(paths[0]))
+            {
+                std::cerr << "Error: 'check' needs an index, then the files to compare with it\n";
+                return 1;
+            }
+            auto checker = std::make_shared<newcomer_checker_t>();
+            filter_visitor_t visitor{filters, checker};
+            size_t unread_count = 0;
+            listen_to_not_read([&unread_count](const std::string &, const std::string &) { unread_count++; });
+            read_index(paths[0], *checker);
+            listen_to_not_read(nullptr);
+            checker->stop_learning();
+            scan_paths({paths.begin() + 1, paths.end()}, visitor);
+            checker->print_others(get_arg(flags, "verbose", false));
+            if (unread_count)
+                std::cout << std::format("The index has {} disks and archives that couldn't be read: something \"new\" could be in one of them\n", unread_count);
+            return 0;
+        }
+
+        if (command == "icon" && std::any_of(paths.begin(), paths.end(), [](const auto &path) { return is_index(path); }))
+        {
+            std::cerr << "Error: the icons aren't in an index, only in the disks\n";
+            return 1;
+        }
 
         if (command == "apps")
         {
