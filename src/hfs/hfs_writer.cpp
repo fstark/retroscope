@@ -18,8 +18,8 @@ static const uint32_t root_id = 2, first_free_id = 16;
 
 using bytes_t = std::vector<uint8_t>;
 
-//  Not inline: Apple clang 21 with -O2 then loses the high bytes of some numbers, in its InstCombine step.
-//  GCC, and clang without that step, are right. test_extract notices it.
+//  Not inline: Apple clang 21 with -O2 believes that the parent given to add_folder() is always 1 or 2 (its IPSCCP
+//  step), and then doesn't write the high bytes of the others. GCC is right. test_extract notices it.
 [[gnu::noinline]] static void put(bytes_t &to, uint64_t value, int size)
 {
     for (int i = size - 1; i >= 0; i--)
