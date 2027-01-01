@@ -43,7 +43,7 @@ public:
     /**
      * Write the disk. Throws if nothing was found, or too much.
      * @param disk_name Its name for the Mac. If empty, that of the folder
-     * @param free_mb The least free space to leave on it, in MB
+     * @param free_bytes The least free space to leave on it
      */
-    void write(const std::filesystem::path &to, const std::string &disk_name, int free_mb = 0) const;
+    void write(const std::filesystem::path &to, const std::string &disk_name, uint64_t free_bytes = 0) const;
 };

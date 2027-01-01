@@ -333,10 +333,14 @@ def test_extract(folder):
     name, found, _, _ = extracted("--path=Test HFS:Apps:Tool:Outer", "--disk-name=Été 1", f"--to={folder / 'path.dsk'}", path)
     check((name, list(found)), ("Été 1", ["Inner:Deep"]), "a folder by its path")
     check(len((folder / "alone.dsk").read_bytes()), 819200, "size of a small disk")
-    name, found, _, _ = extracted("--alone", "--creator=TOOL", "--free=5", f"--to={folder / 'free.dsk'}", path)
-    disk = (folder / "free.dsk").read_bytes()
-    block, free = struct.unpack(">I", disk[1024 + 20:1024 + 24])[0], struct.unpack(">H", disk[1024 + 34:1024 + 36])[0]
-    check((list(found), 5 << 20 <= block * free < 7 << 20), (["The Tool"], True), "free space")
+    for size, least, most in ("5m", 5 << 20, 7 << 20), ("2M", 2 << 20, 4 << 20), ("900k", 900 << 10, 1440 << 10):
+        name, found, _, _ = extracted("--alone", "--creator=TOOL", f"--free={size}", f"--to={folder / size}", path)
+        disk = (folder / size).read_bytes()
+        block, free = struct.unpack(">I", disk[1024 + 20:1024 + 24])[0], struct.unpack(">H", disk[1024 + 34:1024 + 36])[0]
+        check((list(found), least <= block * free < most), (["The Tool"], True), f"free space of {size}")
+    for size in "8", "0m", "k", "8g", "8mb", "-8m", "1.5m", "1001m", "99999999999m", "":
+        done = subprocess.run([PROGRAM, "extract", "--creator=TOOL", f"--free={size}", f"--to={folder / 'bad.dsk'}", str(path)], capture_output=True, text=True)
+        check((done.returncode, "with its unit" in done.stderr, (folder / "bad.dsk").exists()), (1, True, False), f"--free={size}")
 
 
 def test_extract_floppy(folder):

@@ -139,7 +139,7 @@ static void count(const hfs_item_t &item, size_t &files, uint64_t &bytes)
         count(child, files, bytes);
 }
 
-void extractor_t::write(const std::filesystem::path &to, const std::string &disk_name, int free_mb) const
+void extractor_t::write(const std::filesystem::path &to, const std::string &disk_name, uint64_t free_bytes) const
 {
     if (places_.empty())
         throw std::runtime_error("nothing found to extract");
@@ -159,7 +159,7 @@ void extractor_t::write(const std::filesystem::path &to, const std::string &disk
     std::string what = "the whole disk, as it is";
     if (whole_disk_)
     {
-        if (!disk_name.empty() || free_mb)
+        if (!disk_name.empty() || free_bytes)
             throw std::runtime_error("this is a whole disk, that is copied as it is: --disk-name and --free can't change it");
         auto block = whole_disk_->read_block(0, whole_disk_->size());
         auto start = static_cast<const uint8_t *>(block.data());
@@ -171,7 +171,7 @@ void extractor_t::write(const std::filesystem::path &to, const std::string &disk
         uint64_t bytes = 0;
         count(root_, files, bytes);
         what = std::format("{} files, {} KB", files, (bytes + 1023) / 1024);
-        image = make_hfs_disk(disk_name.empty() ? name_ : disk_name, root_, uint64_t(free_mb) << 20);
+        image = make_hfs_disk(disk_name.empty() ? name_ : disk_name, root_, free_bytes);
     }
 
     std::ofstream file(to, std::ios::binary);

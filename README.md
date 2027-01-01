@@ -90,7 +90,8 @@ The folder of the application becomes an HFS disk, with the same dates, icon pos
 
 - An application that isn't in a folder, but at the top of a floppy, gives a copy of this whole floppy.
 - `--disk-name="MacWrite 5.0"` names the disk, for a folder that is only called "5.0".
-- `--free=5` leaves at least 5 MB on the disk, for an application that needs space to work.
+- `--free=5m` leaves at least 5 megabytes on the disk, for an application that needs space to work. `--free=800k` is in
+  kilobytes. A number without a unit is refused.
 - `--alone` takes the application without the other files.
 - `--path` can also be a larger folder than the application's, or the whole disk.
 - The comments that "Get Info" shows aren't copied.

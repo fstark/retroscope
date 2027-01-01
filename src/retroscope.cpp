@@ -14,6 +14,7 @@
 #include "utils/md5.h"
 #include "utils.h"
 
+#include <charconv>
 #include <cstdint>
 #include <string>
 #include <fstream>
@@ -1020,7 +1021,7 @@ Options:
   --to=FILE        index: where to write it. If not given, retroscope.index in the folder
   --path=PATH      extract: the exact file or folder, as "apps --places" shows it: "Disk:Folder:Name"
   --disk-name=NAME extract: the name of the new disk. If not given, that of the folder
-  --free=MB        extract: leave at least this space on the new disk, for an application that needs it
+  --free=SIZE      extract: leave at least this space on the new disk, such as 800k or 8m
   --alone          extract: only the file, without its folder
   --download       index: also read the disks that are only in the cloud, which downloads them
   --retry          index: read again the disks and archives that had something unreadable
@@ -1033,6 +1034,21 @@ Examples:
   retroscope index ~/Disks
   retroscope check ~/Disks/retroscope.index ~/Downloads/MacPaint.sit
 )";
+
+//  "800k" or "8m", in bytes. 0 if it is anything else: a number without a unit could mean both
+static uint64_t parse_size(const std::string &text)
+{
+    uint32_t number = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+    const std::string unit(end, text.data() + text.size());
+    if (error != std::errc())
+        return 0;
+    if (unit == "k" || unit == "K")
+        return uint64_t(number) << 10;
+    if (unit == "m" || unit == "M")
+        return uint64_t(number) << 20;
+    return 0;
+}
 
 int main(int argc, char *argv[])
 {
@@ -1164,6 +1180,12 @@ int main(int argc, char *argv[])
                 std::cerr << "Error: 'extract' needs --to=FILE, and --name, --creator or --path to say what to take\n";
                 return 1;
             }
+            const uint64_t free_bytes = flags.contains("free") ? parse_size(get_arg(flags, "free", ""s)) : 0;
+            if (flags.contains("free") && (free_bytes == 0 || free_bytes > uint64_t(1000) << 20))
+            {
+                std::cerr << "Error: --free needs a size with its unit, such as 800k or 8m, and 1000m at most\n";
+                return 1;
+            }
             if (path.empty() && gType.empty())
                 filters.push_back(std::make_shared<type_filter_t>("APPL"));
             auto extractor = std::make_shared<extractor_t>(path, get_arg(flags, "alone", false));
@@ -1176,13 +1198,7 @@ int main(int argc, char *argv[])
             for (const auto &[where, why] : unread)
                 if (extractor->is_concerned_by(where))
                     not_read(where, why);
-            int free_mb = get_arg(flags, "free", 0);
-            if (flags.contains("free") && (free_mb < 1 || free_mb > 1000))
-            {
-                std::cerr << "Error: --free is in MB, from 1 to 1000\n";
-                return 1;
-            }
-            extractor->write(to, get_arg(flags, "disk-name", ""s), free_mb);
+            extractor->write(to, get_arg(flags, "disk-name", ""s), free_bytes);
             return 0;
         }
 
