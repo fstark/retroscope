@@ -12,6 +12,7 @@
 #include "index.h"
 #include "partition.h"
 #include "report.h"
+#include "split_archive.h"
 #include "utils.h"
 
 #include <algorithm>
@@ -67,7 +68,7 @@ static std::string closed_format(datasource_t &source, const std::string &name, 
         return "Compact Pro archive";
     if (has(0, "SVCT") || has(0, "VISE"))
         return "Installer VISE archive";
-    if (has(0, "\x41\xA7") || has(0, "\x3A\xF1"))
+    if (has(0, "\x3A\xF1"))
         return "installer in several parts, made with StuffIt InstallerMaker";
     if (type == "DDAR" || has(0, std::string_view("\xAB\xCD\x00\x54", 4)))
         return "DiskDoubler archive";
@@ -94,10 +95,17 @@ static std::string closed_format(datasource_t &source, const std::string &name, 
     return "";
 }
 
-static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string &where, file_visitor_t &visitor, int depth);
+//  What one scan_file() needs all along
+struct scan_t
+{
+    file_visitor_t &visitor;
+    split_archives_t split_archives = {};
+};
+
+static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string &where, scan_t &scan, int depth);
 
 //  Returns false if there is no Mac disk in the source
-static bool scan_disks(const source_t &source, file_visitor_t &visitor, int depth)
+static bool scan_disks(const source_t &source, scan_t &scan, int depth)
 {
     std::vector<source_t> disks;
     expand_source(source, disks);
@@ -116,8 +124,8 @@ static bool scan_disks(const source_t &source, file_visitor_t &visitor, int dept
             }
             found = true;
             auto root = partition->get_root_folder();
-            visit_folder(root, visitor);
-            scan_folder(root, source->description() + " > " + root->name(), visitor, depth);
+            visit_folder(root, scan.visitor);
+            scan_folder(root, source->description() + " > " + root->name(), scan, depth);
         }
         catch (const std::exception &error)
         {
@@ -130,11 +138,18 @@ static bool scan_disks(const source_t &source, file_visitor_t &visitor, int dept
 
 //  Open a file, whether it is on our computer or on a Mac disk, if it is a disk image or an archive.
 //  image is the disk that it contains, if that isn't simply its bytes.
-static void scan_inside(const source_t &source, const source_t &image, const std::string &name, const std::string &type, bool must_be_known, file_visitor_t &visitor, int depth)
+static void scan_inside(const source_t &source, const source_t &image, const std::string &name, const std::string &type, bool must_be_known, scan_t &scan, int depth)
 {
     if (depth > max_depth)
         return not_read(source->description(), "too many disks inside each other");
-    if (scan_disks(image ? image : source, visitor, depth))
+    if (is_archive_part(*source))
+    {
+        //  Its other parts can be anywhere on the same disk, or on other floppies inside the same file
+        if (auto archive = scan.split_archives.add(source))
+            scan_inside(archive, nullptr, split_archive_name(*source), "", true, scan, depth + 1);
+        return;
+    }
+    if (scan_disks(image ? image : source, scan, depth))
         return;
 
     auto format = source->size() ? closed_format(*source, name, type) : "empty file";
@@ -143,8 +158,8 @@ static void scan_inside(const source_t &source, const source_t &image, const std
         bool is_mac_archive = !format.starts_with("Zip") && !format.starts_with("gzip");
         if (auto root = open_archive(*source, name, is_mac_archive))
         {
-            visit_folder(root, visitor);
-            return scan_folder(root, source->description(), visitor, depth);
+            visit_folder(root, scan.visitor);
+            return scan_folder(root, source->description(), scan, depth);
         }
         format += can_open_archives() ? ", that unar can't open" : ", that needs the unar program";
     }
@@ -153,7 +168,7 @@ static void scan_inside(const source_t &source, const source_t &image, const std
 }
 
 //  Look for disk images and archives among the files of a disk
-static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string &where, file_visitor_t &visitor, int depth)
+static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string &where, scan_t &scan, int depth)
 {
     for (const auto &file : folder->files())
     {
@@ -163,7 +178,7 @@ static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string
         try
         {
             auto image = open_ndif_image(*file, place);
-            scan_inside(std::make_shared<fork_datasource_t>(file, place), image, file->name(), file->type(), false, visitor, depth + 1);
+            scan_inside(std::make_shared<fork_datasource_t>(file, place), image, file->name(), file->type(), false, scan, depth + 1);
         }
         catch (const std::exception &error)
         {
@@ -171,19 +186,21 @@ static void scan_folder(const std::shared_ptr<Folder> &folder, const std::string
         }
     }
     for (const auto &subfolder : folder->folders())
-        scan_folder(subfolder, where + ":" + subfolder->name(), visitor, depth);
+        scan_folder(subfolder, where + ":" + subfolder->name(), scan, depth);
 }
 
 void scan_file(const std::filesystem::path &path, const std::string &name, file_visitor_t &visitor)
 {
+    scan_t scan{visitor};
     try
     {
-        scan_inside(std::make_shared<file_datasource_t>(path, name), nullptr, path.filename().string(), "", true, visitor, 0);
+        scan_inside(std::make_shared<file_datasource_t>(path, name), nullptr, path.filename().string(), "", true, scan, 0);
     }
     catch (const std::exception &error)
     {
         not_read(name, error.what());
     }
+    scan.split_archives.report_missing();
 }
 
 std::vector<std::filesystem::path> files_in(const std::filesystem::path &folder)

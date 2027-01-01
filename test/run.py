@@ -177,6 +177,25 @@ def test_archive(folder):
           ("Things.zip:Folder", "APPL", "APPQ", "4.5", md5(application)), "application in the archive")
 
 
+def test_split_archive(folder):
+    """A floppy image cut in three, on floppies that aren't in order, and with some parts there twice"""
+    one, two, three = make.split("Tutorial", make.mfs(FILES), (100000, 120), b"some resources")
+    def floppy(*parts):
+        return make.hfs([(name, b"Seg1", b"SIT!", part, b"") for name, part in parts])
+    images = [("Disk 1", floppy(("Tutorial.3", three))), ("Disk 2", floppy(("Tutorial.1", one), ("Tutorial.1 copy", one))),
+              ("Disk 3", floppy(("Tutorial.2", two))), ("Disk 4", floppy(("Again.1", one), ("Again.3", three)))]
+    path = folder / "disk"
+    path.write_bytes(make.hfs([(name, b"dImg", b"dCpy", image, b"") for name, image in images], blocks=8000))
+    found, errors = listed(path)
+    check(errors, "", "errors")
+    check_files([f for f in found if f["path"].startswith("Test MFS")], FILES, "Test MFS")
+    # Without the second part
+    path.write_bytes(make.hfs([(name, b"dImg", b"dCpy", image, b"") for name, image in images if name != "Disk 3"], blocks=8000))
+    found, errors = listed(path)
+    check([f for f in found if f["path"].startswith("Test MFS")], [], "files of an archive that misses a part")
+    check([part in errors for part in ("Tutorial.1", "Tutorial.3", "split archive")], [True] * 3, "the parts are reported")
+
+
 def test_archives_are_reported(folder):
     files = [("Tool.sit", b"SITD", b"SIT!", b"SIT!" + bytes(6) + b"rLau" + content(500), b""),
              ("New.sit", b"SITD", b"SIT!", b"StuffIt (c)1997-1999 Aladdin" + content(500), b""),

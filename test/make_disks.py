@@ -230,6 +230,16 @@ def diskcopy6(disk, method=0x83):
     return data, resource_fork([(b"bcem", 128, header + entries)])
 
 
+def split(name, archive, sizes, resources=b""):
+    """An archive cut in parts, as StuffIt does for floppies. The last part has what is left."""
+    joined, parts = resources + archive, []
+    header = pstring(name, 64) + b"SITDSIT!\0\0" + struct.pack(">IIII", 2822666400, 2822666400, len(resources), len(archive))
+    for i, size in enumerate([*sizes, None]):
+        piece, joined = (joined, b"") if size is None else (joined[:size], joined[size:])
+        parts.append(b"\x41\xA7" + struct.pack(">H", i + 1) + header + struct.pack(">IH", 1000 + i, 0) + piece)
+    return parts
+
+
 def apple_double(kind, creator, rsrc):
     info = (kind + creator).ljust(32, b"\0")
     return struct.pack(">II16xHIIIIII", 0x00051607, 0x20000, 2, 9, 50, 32, 2, 82, len(rsrc)) + info + rsrc
